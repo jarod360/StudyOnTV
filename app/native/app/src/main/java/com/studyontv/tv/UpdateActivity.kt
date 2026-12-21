@@ -172,7 +172,9 @@ class UpdateActivity : Activity() {
             UpdateInstallState.PERMISSION_PARENT_REQUIRED -> {
                 // Even a forced update can reach the existing password gate,
                 // without exposing system settings to an unauthenticated prompt.
-                if (fromClick) startActivity(Intent(this, ParentActivity::class.java))
+                if (fromClick) startActivity(Intent(this, ParentActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                        or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
                 return
             }
             UpdateInstallState.PERMISSION, UpdateInstallState.PERMISSION_SETTINGS_UNAVAILABLE -> {
