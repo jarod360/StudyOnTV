@@ -18,35 +18,38 @@ object ApkInstaller {
 
     private fun dir(ctx: Context): File = File(ctx.cacheDir, "updates").apply { mkdirs() }
 
-    fun apkFile(ctx: Context): File = File(dir(ctx), "update.apk")
+    private fun apkFile(ctx: Context, release: OfferedTvUpdate): File =
+        File(dir(ctx), release.cacheName())
 
-    
-    private fun validUpdate(ctx: Context, file: File): Boolean {
-        val archive = ctx.packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return false
-        val current = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        return archive.packageName == ctx.packageName && archive.versionCode > current.versionCode
-    }
+    @Suppress("DEPRECATION")
+    private fun validUpdate(ctx: Context, file: File, release: OfferedTvUpdate): Boolean = try {
+        if (!file.isFile || file.length() <= 0L) false
+        else {
+            val archive = ctx.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            val current = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            archive != null && release.matchesArchive(ctx.packageName, current.versionCode,
+                archive.packageName, archive.versionCode, archive.versionName)
+        }
+    } catch (_: Exception) { false }
 
-    fun alreadyDownloaded(ctx: Context, sizeHint: Long): Boolean {
-        val f = apkFile(ctx)
-        return f.exists() && (sizeHint <= 0 || f.length() == sizeHint) && validUpdate(ctx, f)
-    }
+    internal fun alreadyDownloaded(ctx: Context, release: OfferedTvUpdate): Boolean =
+        release.available && validUpdate(ctx, apkFile(ctx, release), release)
 
-    
-
-
-    fun download(ctx: Context, url: String, onProgress: (Int) -> Unit): File? {
-        val target = apkFile(ctx)
-        val partial = File(dir(ctx), "update.pending.apk")
+    internal fun download(ctx: Context, release: OfferedTvUpdate, onProgress: (Int) -> Unit): Boolean {
+        if (!release.available) return false
+        val target = apkFile(ctx, release)
+        val partial = try {
+            File.createTempFile("pending-", ".apk", dir(ctx))
+        } catch (_: Exception) { return false }
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = (URL(release.url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10000
                 readTimeout = 20000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "StudyOnTV-Updater")
             }
-            if (conn.responseCode !in 200..299) return null
+            if (conn.responseCode !in 200..299) return false
             val total = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             conn.inputStream.use { input ->
                 partial.outputStream().use { output ->
@@ -61,13 +64,13 @@ object ApkInstaller {
                     output.flush()
                 }
             }
-            if (!validUpdate(ctx, partial)) return null
+            if (!validUpdate(ctx, partial, release)) return false
             if (target.exists()) target.delete()
-            if (!partial.renameTo(target)) return null
+            if (!partial.renameTo(target)) return false
             onProgress(100)
-            return target
+            return true
         } catch (e: Exception) {
-            return null
+            return false
         } finally {
             partial.delete()
             conn?.disconnect()
@@ -102,7 +105,12 @@ object ApkInstaller {
         return false
     }
 
-    fun install(ctx: Context, file: File): Boolean {
+    internal fun install(ctx: Context, release: OfferedTvUpdate): Boolean {
+        if (!release.available) return false
+        val file = apkFile(ctx, release)
+        // Check again after returning from settings; the APK may have expired,
+        // been cleared, or stopped being newer. Android verifies the signer.
+        if (!validUpdate(ctx, file, release)) return false
         return try {
             val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 ApkProvider.uriFor(ctx, file)

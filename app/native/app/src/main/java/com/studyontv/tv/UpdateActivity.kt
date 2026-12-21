@@ -19,9 +19,10 @@ import org.json.JSONObject
 
 class UpdateActivity : Activity() {
     private var requiredUpdate = false
+    private var allowPermissionSettings = false
     private var updateButton: TextView? = null
     private lateinit var updateStatus: TextView
-    private var updateUrl = ""
+    private var release = OfferedTvUpdate("", "")
     private var downloading = false
     private var foreground = false
     private var feedback = UpdateFeedback.NONE
@@ -37,6 +38,14 @@ class UpdateActivity : Activity() {
         super.onPause()
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        // A verified parent's manual check must not inherit the stale auto-prompt.
+        if (intent == null || downloading) return
+        setIntent(intent)
+        recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -48,13 +57,14 @@ class UpdateActivity : Activity() {
             JSONObject()
         }
         requiredUpdate = data.optBoolean("force", false)
+        allowPermissionSettings = intent.getBooleanExtra(EXTRA_FROM_PARENT_SETTINGS, false)
         val latest = data.optString("latest", "")
         val current = data.optString("current", Updater.currentVersion(this))
         val notes = data.optString("notes", "")
             .lineSequence()
             .filter { !it.contains("[force]", true) && it.isNotBlank() }
             .joinToString("\n")
-        updateUrl = data.optString("url", "")
+        release = OfferedTvUpdate(latest, data.optString("url", ""))
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -110,7 +120,7 @@ class UpdateActivity : Activity() {
         if (go.isEnabled) go.requestFocus()
         // Auto-download may install as before when permission already exists,
         // but it must never open a system permission page without a button press.
-        if (intent.getBooleanExtra("auto", false) && updateUrl.isNotEmpty()) {
+        if (intent.getBooleanExtra("auto", false) && release.available) {
             go.post { startUpdate(go, fromClick = false) }
         }
     }
@@ -132,10 +142,11 @@ class UpdateActivity : Activity() {
 
     
     private fun currentState() = updateInstallState(
-        hasUrl = updateUrl.isNotEmpty(),
+        hasUrl = release.available,
         downloading = downloading,
-        apkReady = ApkInstaller.alreadyDownloaded(this, 0),
+        apkReady = !downloading && ApkInstaller.alreadyDownloaded(this, release),
         canInstall = ApkInstaller.canRequestInstall(this),
+        settingsAllowed = allowPermissionSettings,
         feedback = feedback
     )
 
@@ -147,21 +158,18 @@ class UpdateActivity : Activity() {
         updateStatus.text = state.description
     }
 
-    private fun handOffInstall(file: java.io.File) {
-        Prefs.setUpdateInProgress(this, true)
-        feedback = if (ApkInstaller.install(this, file)) {
+    private fun handOffInstall() {
+        feedback = if (ApkInstaller.install(this, release)) {
             UpdateFeedback.INSTALL_REQUESTED
-        } else {
-            Prefs.setUpdateInProgress(this, false)
-            UpdateFeedback.INSTALL_FAILED
-        }
+        } else UpdateFeedback.INSTALL_FAILED
         renderUpdateButton()
     }
 
     private fun startUpdate(button: TextView, fromClick: Boolean = true) {
         if (!foreground || isFinishing || isDestroyed) return
         when (currentState()) {
-            UpdateInstallState.UNAVAILABLE, UpdateInstallState.DOWNLOADING -> return
+            UpdateInstallState.UNAVAILABLE, UpdateInstallState.DOWNLOADING,
+            UpdateInstallState.PERMISSION_PARENT_REQUIRED -> return
             UpdateInstallState.PERMISSION, UpdateInstallState.PERMISSION_SETTINGS_UNAVAILABLE -> {
                 if (fromClick) {
                     feedback = if (ApkInstaller.openInstallPermission(this)) {
@@ -172,18 +180,17 @@ class UpdateActivity : Activity() {
                 return
             }
             UpdateInstallState.INSTALL, UpdateInstallState.INSTALL_FAILED, UpdateInstallState.INSTALL_REQUESTED -> {
-                handOffInstall(ApkInstaller.apkFile(this))
+                handOffInstall()
                 return
             }
             UpdateInstallState.DOWNLOAD, UpdateInstallState.DOWNLOAD_FAILED -> Unit
         }
 
         feedback = UpdateFeedback.NONE
-        Prefs.setUpdateInProgress(this, true)
         downloading = true
         renderUpdateButton()
         Thread {
-            val file = ApkInstaller.download(this, updateUrl) { percent ->
+            val downloaded = ApkInstaller.download(this, release) { percent ->
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && downloading)
                         button.text = if (percent in 1..99) "下载中 $percent%" else "正在准备…"
@@ -192,16 +199,14 @@ class UpdateActivity : Activity() {
             runOnUiThread {
                 downloading = false
                 if (!isFinishing && !isDestroyed) {
-                    if (file == null) {
-                        Prefs.setUpdateInProgress(this, false)
+                    if (!downloaded) {
                         feedback = UpdateFeedback.DOWNLOAD_FAILED
                         renderUpdateButton()
                     } else if (!foreground || !ApkInstaller.canRequestInstall(this)) {
                         // Keep the validated APK; don't start an installer while this page is hidden.
-                        Prefs.setUpdateInProgress(this, false)
                         renderUpdateButton()
                     } else {
-                        handOffInstall(file)
+                        handOffInstall()
                     }
                 }
             }
@@ -227,6 +232,10 @@ class UpdateActivity : Activity() {
             setColor(color)
             cornerRadius = dp(radiusDp).toFloat()
         }
+
+    companion object {
+        internal const val EXTRA_FROM_PARENT_SETTINGS = "fromParentSettings"
+    }
 
     private fun gradient(from: Int, to: Int, radiusDp: Int): android.graphics.drawable.Drawable =
         android.graphics.drawable.GradientDrawable(

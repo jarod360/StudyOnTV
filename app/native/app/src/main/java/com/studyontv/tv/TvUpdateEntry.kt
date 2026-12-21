@@ -25,7 +25,9 @@ object TvUpdateEntry {
                     .put("latest", newer.latest).put("current", newer.current)
                     .put("url", newer.url).put("notes", newer.notes)
                     .put("force", newer.force).toString()
-                activity.startActivity(Intent(activity, UpdateActivity::class.java).putExtra("payload", payload))
+                activity.startActivity(Intent(activity, UpdateActivity::class.java)
+                    .putExtra("payload", payload)
+                    .putExtra(UpdateActivity.EXTRA_FROM_PARENT_SETTINGS, true))
             }
         }
     }
