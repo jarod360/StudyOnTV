@@ -96,12 +96,16 @@ jobs:
           printf '%s  %s\n' '0ea70ccce503c52864497668c2272b1d216c4839787fc200054324d9918002c4' "$baseline" | sha256sum --check --strict
           for entry in "22:26:$baseline" "23:27:dist/$APK_FILENAME"; do
             IFS=: read -r family code apk <<< "$entry"
-            badging="$("$tools/aapt" dump badging "$apk" | sed -n '1p')"
-            [[ "$badging" == *"name='com.studyontv.tv'"* ]]
-            [[ "$badging" == *"versionCode='$code'"* ]]
-            [[ "$badging" == *"versionName='0.3.0-family.$family'"* ]]
-            cert="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #[0-9]\+ certificate SHA-256 digest: //p')"
-            [[ "$cert" =~ ^[0-9a-fA-F]{64}$ ]]
+            apk_info="$("$tools/aapt2" dump badging "$apk")"
+            badging="$(sed -n '/^package: /p' <<< "$apk_info")"
+            printf 'family.%s metadata: %s\n' "$family" "$badging"
+            [[ "$badging" == *"name='com.studyontv.tv'"* ]] || { echo "unexpected applicationId"; exit 1; }
+            [[ "$badging" == *"versionCode='$code'"* ]] || { echo "unexpected versionCode"; exit 1; }
+            [[ "$badging" == *"versionName='0.3.0-family.$family'"* ]] || { echo "unexpected versionName"; exit 1; }
+            signer_info="$("$tools/apksigner" verify --print-certs --verbose "$apk")"
+            printf '%s\n' "$signer_info" | grep -E 'signers:|certificate SHA-256 digest:' || true
+            cert="$(sed -n 's/^[^:]*certificate SHA-256 digest:[[:space:]]*\([[:xdigit:]]\{64\}\)[[:space:]]*$/\1/p' <<< "$signer_info" | sort -u)"
+            [[ "$cert" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "could not isolate one signer certificate"; exit 1; }
             printf '%s\n' "$cert" > "$RUNNER_TEMP/family.$family.cert"
           done
           cmp "$RUNNER_TEMP/family.22.cert" "$RUNNER_TEMP/family.23.cert"
