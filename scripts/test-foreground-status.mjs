@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { applyFamilyAdminBridge, removeFamilyAdminBridge, BASE_BUNDLE, BASE_REF } from "./lib/family-admin-bridge.mjs";
 
 const base = execFileSync("git", ["show", BASE_REF + ":" + BASE_BUNDLE], { encoding: "utf8", maxBuffer: 2000000 });
-const patched = fs.readFileSync(BASE_BUNDLE, "utf8");
+const patched = fs.readFileSync(BASE_BUNDLE, "utf8").replace(/\r\n/g, "\n");
 assert.equal(patched, applyFamilyAdminBridge(base), "generated bundle changed outside the exact bridge");
 assert.equal(removeFamilyAdminBridge(patched), base);
 const source = fs.readFileSync("admin/assets/foreground-status.js", "utf8");
