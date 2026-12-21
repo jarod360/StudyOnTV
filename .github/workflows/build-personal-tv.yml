@@ -1,13 +1,13 @@
 name: Build personal TV APK
 on:
   push:
-    branches: [main, feat/parent-bypass-and-device-admin]
+    branches: [validate/tv-updater-install-permission]
   workflow_dispatch:
 jobs:
   tv:
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,6 +17,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Test TV installation states
+        run: gradle -p app/native :app:testTvDebugUnitTest --tests com.studyontv.tv.UpdateInstallPolicyTest --no-daemon
       - name: Compile Android TV
         run: gradle -p app/native :app:assembleTvRelease --no-daemon
       - name: Sign APK with repository family key
