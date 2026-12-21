@@ -20,17 +20,21 @@ import org.json.JSONObject
 class UpdateActivity : Activity() {
     private var requiredUpdate = false
     private var updateButton: TextView? = null
+    private lateinit var updateStatus: TextView
+    private var updateUrl = ""
     private var downloading = false
+    private var foreground = false
+    private var feedback = UpdateFeedback.NONE
 
     override fun onResume() {
         super.onResume()
-        if (!downloading && ApkInstaller.alreadyDownloaded(this, 0)) {
-            updateButton?.apply {
-                isEnabled = true
-                text = "开始安装"
-                requestFocus()
-            }
-        }
+        foreground = true
+        if (!downloading) renderUpdateButton()
+    }
+
+    override fun onPause() {
+        foreground = false
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,7 +54,7 @@ class UpdateActivity : Activity() {
             .lineSequence()
             .filter { !it.contains("[force]", true) && it.isNotBlank() }
             .joinToString("\n")
-        val url = data.optString("url", "")
+        updateUrl = data.optString("url", "")
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -85,7 +89,6 @@ class UpdateActivity : Activity() {
         root.addView(spacer, LinearLayout.LayoutParams(1, dp(22)))
 
         val go = TextView(this)
-        go.text = if (ApkInstaller.alreadyDownloaded(this, 0)) "开始安装" else "立即更新"
         go.textSize = 20f
         go.gravity = Gravity.CENTER
         go.setTextColor(0xFF14100A.toInt())
@@ -95,16 +98,20 @@ class UpdateActivity : Activity() {
             view.scaleX = if (focused) 1.05f else 1f
             view.scaleY = if (focused) 1.05f else 1f
         }
-        go.setOnClickListener { startUpdate(url, go) }
+        go.setOnClickListener { startUpdate(go) }
         updateButton = go
         root.addView(go, LinearLayout.LayoutParams(dp(320), dp(58)))
 
-        root.addView(label("下载后覆盖安装即可，题库和设置不会丢", 12f, 0xFF6E8BC4.toInt(), 10))
+        updateStatus = label("", 12f, 0xFF6E8BC4.toInt(), 10)
+        root.addView(updateStatus)
 
         setContentView(root)
-        if (url.isEmpty()) go.isEnabled = false else go.requestFocus()
-        if (intent.getBooleanExtra("auto", false) && url.isNotEmpty()) {
-            go.post { startUpdate(url, go) }
+        renderUpdateButton()
+        if (go.isEnabled) go.requestFocus()
+        // Auto-download may install as before when permission already exists,
+        // but it must never open a system permission page without a button press.
+        if (intent.getBooleanExtra("auto", false) && updateUrl.isNotEmpty()) {
+            go.post { startUpdate(go, fromClick = false) }
         }
     }
 
@@ -124,40 +131,83 @@ class UpdateActivity : Activity() {
     }
 
     
-    private fun startUpdate(url: String, button: TextView) {
-        if (url.isEmpty()) { button.text = "没有下载地址"; return }
+    private fun currentState() = updateInstallState(
+        hasUrl = updateUrl.isNotEmpty(),
+        downloading = downloading,
+        apkReady = ApkInstaller.alreadyDownloaded(this, 0),
+        canInstall = ApkInstaller.canRequestInstall(this),
+        feedback = feedback
+    )
 
-        val ready = ApkInstaller.apkFile(this)
-        if (ApkInstaller.alreadyDownloaded(this, 0)) {
-            Prefs.setUpdateInProgress(this, true)
-            if (ApkInstaller.install(this, ready)) return
-            button.text = "请允许安装未知应用"
-            return
+    private fun renderUpdateButton() {
+        val button = updateButton ?: return
+        val state = currentState()
+        button.isEnabled = state.enabled
+        button.text = state.button
+        updateStatus.text = state.description
+    }
+
+    private fun handOffInstall(file: java.io.File) {
+        Prefs.setUpdateInProgress(this, true)
+        feedback = if (ApkInstaller.install(this, file)) {
+            UpdateFeedback.INSTALL_REQUESTED
+        } else {
+            Prefs.setUpdateInProgress(this, false)
+            UpdateFeedback.INSTALL_FAILED
+        }
+        renderUpdateButton()
+    }
+
+    private fun startUpdate(button: TextView, fromClick: Boolean = true) {
+        if (!foreground || isFinishing || isDestroyed) return
+        when (currentState()) {
+            UpdateInstallState.UNAVAILABLE, UpdateInstallState.DOWNLOADING -> return
+            UpdateInstallState.PERMISSION, UpdateInstallState.PERMISSION_SETTINGS_UNAVAILABLE -> {
+                if (fromClick) {
+                    feedback = if (ApkInstaller.openInstallPermission(this)) {
+                        UpdateFeedback.NONE
+                    } else UpdateFeedback.SETTINGS_UNAVAILABLE
+                }
+                renderUpdateButton()
+                return
+            }
+            UpdateInstallState.INSTALL, UpdateInstallState.INSTALL_FAILED, UpdateInstallState.INSTALL_REQUESTED -> {
+                handOffInstall(ApkInstaller.apkFile(this))
+                return
+            }
+            UpdateInstallState.DOWNLOAD, UpdateInstallState.DOWNLOAD_FAILED -> Unit
         }
 
+        feedback = UpdateFeedback.NONE
         Prefs.setUpdateInProgress(this, true)
         downloading = true
-        button.isEnabled = false
-        button.text = "下载中 0%"
+        renderUpdateButton()
         Thread {
-            val file = ApkInstaller.download(this, url) { percent ->
+            val file = ApkInstaller.download(this, updateUrl) { percent ->
                 runOnUiThread {
-                    button.text = if (percent in 1..99) "下载中 $percent%" else "正在安装…"
+                    if (!isFinishing && !isDestroyed && downloading)
+                        button.text = if (percent in 1..99) "下载中 $percent%" else "正在准备…"
                 }
             }
             runOnUiThread {
                 downloading = false
-                if (file != null && ApkInstaller.install(this, file)) {
-                    button.text = "正在安装…"
-                } else {
-                    button.isEnabled = true
-                    button.text = "下载失败，重试"
+                if (!isFinishing && !isDestroyed) {
+                    if (file == null) {
+                        Prefs.setUpdateInProgress(this, false)
+                        feedback = UpdateFeedback.DOWNLOAD_FAILED
+                        renderUpdateButton()
+                    } else if (!foreground || !ApkInstaller.canRequestInstall(this)) {
+                        // Keep the validated APK; don't start an installer while this page is hidden.
+                        Prefs.setUpdateInProgress(this, false)
+                        renderUpdateButton()
+                    } else {
+                        handOffInstall(file)
+                    }
                 }
             }
         }.apply { isDaemon = true }.start()
     }
 
-    
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (!requiredUpdate) finish() }
 

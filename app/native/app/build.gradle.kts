@@ -77,7 +77,8 @@ android {
 }
 
 dependencies {
-    // 刻意零第三方依赖：包体小、Android 5.0 兼容性最好
+    // No third-party runtime dependencies; JUnit is for local regression tests only.
+    testImplementation("junit:junit:4.13.2")
 }
 
 // 把网页和题库同步进 assets（仓库里只维护 app/web、admin、data/seed.json 三份源）

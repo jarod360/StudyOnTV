@@ -2,8 +2,10 @@ package com.studyontv.tv
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -73,6 +75,33 @@ object ApkInstaller {
     }
 
     
+    /** Android 8+ grants installation permission per source app. Unknown OEM
+     * behavior falls back to the same system installer as before. */
+    fun canRequestInstall(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || try {
+            ctx.packageManager.canRequestPackageInstalls()
+        } catch (_: RuntimeException) { true }
+
+    fun openInstallPermission(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val appUri = Uri.fromParts("package", ctx.packageName, null)
+        for (action in listOf(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Settings.ACTION_APPLICATION_DETAILS_SETTINGS)) {
+            try {
+                val intent = Intent(action, appUri)
+                val target = ctx.packageManager.resolveActivity(intent,
+                    PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY)?.activityInfo ?: continue
+                intent.setClassName(target.packageName, target.name)
+                GateService.openingSystemPage()
+                ctx.startActivity(intent)
+                return true
+            } catch (_: RuntimeException) {
+                // Don't leave the gate relaxed when no system page actually opens.
+                GateService.onOwnActivityResumed()
+            }
+        }
+        return false
+    }
+
     fun install(ctx: Context, file: File): Boolean {
         return try {
             val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -88,6 +117,7 @@ object ApkInstaller {
             ctx.startActivity(intent)
             true
         } catch (e: Exception) {
+            GateService.onOwnActivityResumed()
             false
         }
     }
