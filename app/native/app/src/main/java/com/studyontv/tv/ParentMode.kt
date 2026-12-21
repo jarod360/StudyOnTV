@@ -12,6 +12,10 @@ object ParentMode {
         val expiry = if (minutes == 0) 0L else System.currentTimeMillis() + minutes * 60000L
         store.set(KEY, expiry.toString())
     }
+    /** Only after verification of the enrolled local gesture; not a LAN duration. */
+    internal fun enableFromGesture(store: LocalStore) {
+        store.set(KEY, (System.currentTimeMillis() + 8 * 60 * 60 * 1000L).toString())
+    }
     fun status(store: LocalStore): JSONObject {
         val expiry = until(store)
         return JSONObject().put("active", expiry > System.currentTimeMillis())
