@@ -68,7 +68,15 @@
             android:screenOrientation="unspecified" />
 
         <activity android:name=".ParentActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ParentModeActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <!-- Keep the shortcut out of the normal study task: closing it must
+             reveal the player that was in front before the quiz overlay. -->
+        <activity
+            android:name=".ParentModeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.studyontv.tv.parentmode"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".GateService"

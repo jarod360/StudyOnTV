@@ -36,6 +36,9 @@ open class DeviceBridge(protected val activity: Activity, private val connection
     fun openParentMode() {
         activity.runOnUiThread {
             activity.startActivity(Intent(activity, ParentModeActivity::class.java))
+            // Match the native five-down shortcut. Do not leave a study Activity
+            // behind to reopen parent verification when this transient task ends.
+            if (activity is MainActivity) activity.finish()
         }
     }
 

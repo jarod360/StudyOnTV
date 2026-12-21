@@ -115,8 +115,8 @@ class ParentModeActivity : Activity() {
                 ParentMode.set(DeviceRuntime.store, minutes)
                 GateService.hideGates()
                 if (minutes == 0) startActivity(Intent(this, MainActivity::class.java))
-                else startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // The shortcut owns a transient task. Finishing it reveals the
+                // previous player/task without relaunching it or forcing playback.
                 finish()
             }
         }

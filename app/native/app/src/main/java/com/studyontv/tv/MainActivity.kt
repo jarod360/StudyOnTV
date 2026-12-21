@@ -52,8 +52,9 @@ open class MainActivity : Activity() {
         override fun run() {
             if (isFinishing) return
             if (ParentMode.active(DeviceRuntime.store)) {
-                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // Dismiss our UI without replacing the previous foreground task
+                // with Home (also covers parent mode enabled from the LAN panel).
+                GateService.hideGates()
                 if (this@MainActivity is GateActivity) finish() else moveTaskToBack(true)
             } else parentHandler.postDelayed(this, 1000)
         }
