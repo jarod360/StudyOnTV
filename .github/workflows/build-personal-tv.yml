@@ -1,7 +1,7 @@
 name: Build personal TV APK
 on:
   push:
-    branches: [main, feat/parent-bypass-and-device-admin]
+    branches: [main, feat/parent-bypass-and-device-admin, validate/family23-round-coverage]
   workflow_dispatch:
 jobs:
   tv:
@@ -17,6 +17,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Check round question coverage
+        run: bash scripts/test-round-question-picker.sh
       - name: Compile Android TV
         run: gradle -p app/native :app:assembleTvRelease --no-daemon
       - name: Sign APK with repository family key
