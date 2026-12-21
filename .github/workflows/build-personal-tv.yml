@@ -1,7 +1,7 @@
 name: Build personal TV APK
 on:
   push:
-    branches: [main, feat/parent-bypass-and-device-admin]
+    branches: [main, feat/parent-bypass-and-device-admin, validate/parent-bypass-player-return]
   workflow_dispatch:
 jobs:
   tv:
@@ -17,6 +17,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Check parent-mode return contracts
+        run: node scripts/test-parent-mode-return.mjs
       - name: Compile Android TV
         run: gradle -p app/native :app:assembleTvRelease --no-daemon
       - name: Sign APK with repository family key
