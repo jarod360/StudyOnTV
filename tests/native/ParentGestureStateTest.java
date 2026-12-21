@@ -85,6 +85,23 @@ public final class ParentGestureStateTest {
                 ok(threw,"bad length");
             }
         });
+        test("completed attempt drains held repeats and release", () -> {
+            ParentGestureState s=armed();
+            for(int i=0;i<8;i++) s.key(0,1,0,2200+i);
+            ok(s.key(0,1,1,2300).flags==1,"repeat leaked");
+            ok(s.key(1,1,0,2400).flags==1,"up leaked");
+            ok(s.key(0,1,0,2500).flags==0,"next ordinary press lost");
+        });
+        test("timer expiration drains currently held direction", () -> {
+            ParentGestureState s=armed();s.key(0,1,0,2200);s.expire();
+            ok(s.key(0,1,1,15000).flags==1,"expired repeat leaked");
+            ok(s.key(1,1,0,15100).flags==1,"expired up leaked");
+        });
+        test("other key cancels hold without a later short select", () -> {
+            ParentGestureState s=new ParentGestureState(8);s.key(0,0,0,0);
+            ok(s.key(0,1,0,500).flags==0,"direction navigation");
+            ok(s.key(1,0,0,600).flags==1,"canceled hold clicked");
+        });
         test("first four failed attempts remain allowed", () -> {
             ParentGestureThrottle s=new ParentGestureThrottle(0,0);
             for(int i=1;i<=4;i++){s=s.failed(100);ok(s.failures==i && s.allowed(100),"fail "+i);}
@@ -100,6 +117,6 @@ public final class ParentGestureStateTest {
             ok(!reload.allowed(2000),"restart bypass");
             ok(reload.failed(2000).blockedUntil==301000,"blocked retry changed timer");
         });
-        System.out.println(passed + "/18 native state/throttle behavior tests passed; no TV or player test.");
+        System.out.println(passed + "/21 native state/throttle behavior tests passed; no TV or player test.");
     }
 }

@@ -25,7 +25,7 @@ test('eight hours is not an added public LAN duration',()=>{
  const mode=read(d+'ParentMode.kt');
  assert.match(mode,/require\(minutes in listOf\(0, 60, 120, 240\)\)/);
  assert.match(mode,/internal fun enableFromGesture/);
- assert.match(store,/ParentMode.enableFromGesture/);
+ assert.match(keys,/ParentMode.enableFromGesture/);
  assert.doesNotMatch(read(d+'DeviceBridge.kt'),/ParentGesture/);
 });
 test('activity intercepts before original quiz submit',()=>{
@@ -53,4 +53,12 @@ test('cooldown is checked before arm and credential comparison',()=>{
  assert.match(store,/if \(!canAttempt\(context\) \|\| n == 0/);
  assert.match(store,/putInt\("failures", next.failures\).putLong\("blocked_until", next.blockedUntil\).commit\(\)/);
 });
-console.log(passed+'/8 source integration checks passed; Android/player acceptance still required.');
+test('grant only after live-generation check on main handler',()=>{
+ const grant=keys.indexOf('ParentMode.enableFromGesture');
+ assert.ok(keys.indexOf('if (ticket != generation) return@post')<grant);
+ assert.ok(keys.indexOf('handler.post {')<grant);
+ assert.doesNotMatch(store,/ParentMode.enableFromGesture/);
+ assert.ok(keys.indexOf('if (n == 0)')<keys.indexOf('if (event.isCanceled)'));
+ assert.match(main,/page == "quiz" \|\| page.startsWith\("lock\?"\)/);
+});
+console.log(passed+'/9 source integration checks passed; Android/player acceptance still required.');

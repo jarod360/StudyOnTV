@@ -9,8 +9,8 @@
 凭据只保存在应用私有偏好中，随机盐+PBKDF2 摘要，没有 Web/LAN 读取或激活接口。5 次完整序列错误后冷却 5 分钟；次数与冷却时间持久化，重启进程不清除。冷却期间长按无提示，不接收验证；仍可使用原来的密码入口。公开 LAN 的 0/1/2/4 小时参数没有增加 8 小时入口。
 
 ## 已执行验证
-- `bash scripts/test-parent-gesture.sh`：18 个生产 Java 状态机/冷却逻辑行为测试。
-- `node scripts/test-parent-gesture-integration.mjs`：8 个源码接线约束。
+- `bash scripts/test-parent-gesture.sh`：21 个生产 Java 状态机/冷却逻辑行为测试。
+- `node scripts/test-parent-gesture-integration.mjs`：9 个源码接线约束。
 - `node scripts/test-parent-mode-return.mjs`：保留之前播放器返回修复的 8 项源码约束。
 - 编译与签名结果另行记录；上述不等于实机遥控器、IME、声音或播放器验收。
 

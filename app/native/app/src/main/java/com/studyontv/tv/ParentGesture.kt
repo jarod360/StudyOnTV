@@ -38,7 +38,7 @@ internal object ParentGesture {
     @Synchronized fun clear(context: Context) { prefs(context).edit().clear().commit() }
 
     /** One comparison per complete sequence; no prefix oracle, logs or feedback. */
-    @Synchronized fun activate(context: Context, sequence: String): Boolean {
+    @Synchronized fun verify(context: Context, sequence: String): Boolean {
         val n = length(context)
         if (!canAttempt(context) || n == 0 || sequence.length != n || !sequence.all { it in '1'..'4' }) return false
         val p = prefs(context)
@@ -48,7 +48,6 @@ internal object ParentGesture {
         } catch (_: Exception) { false }
         if (ok) {
             p.edit().remove("failures").remove("blocked_until").commit()
-            ParentMode.enableFromGesture(DeviceRuntime.store)
         } else {
             val next = ParentGestureThrottle(p.getInt("failures", 0), p.getLong("blocked_until", 0))
                 .failed(System.currentTimeMillis())

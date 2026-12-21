@@ -17,8 +17,8 @@ internal class ParentGestureKeys(
     private var state: ParentGestureState? = null
     private var busy = false
     private var generation = 0
-    private val expire = Runnable { reset() }
-    private val arm = Runnable {
+    private val expire: Runnable = Runnable { state?.expire(); handler.removeCallbacks(arm) }
+    private val arm: Runnable = Runnable {
         val s = state ?: return@Runnable
         if (!ParentGesture.canAttempt(context)) { s.reset(); return@Runnable }
         val result = s.longPress(SystemClock.elapsedRealtime())
@@ -41,11 +41,9 @@ internal class ParentGestureKeys(
 
     fun handle(event: KeyEvent): Boolean {
         if (!DeviceBridge.isTv(context)) return false
-        if (event.isCanceled) { reset(); return true }
-        if (busy) return true
         val n = ParentGesture.length(context)
         if (n == 0) { reset(); return false }
-        val s = state ?: ParentGestureState(n).also { state = it }
+        if (event.isCanceled) { reset(); return true }
         val key = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ParentGestureState.OK
             KeyEvent.KEYCODE_DPAD_UP -> ParentGestureState.U
@@ -54,6 +52,11 @@ internal class ParentGestureKeys(
             KeyEvent.KEYCODE_DPAD_RIGHT -> ParentGestureState.R
             else -> ParentGestureState.OTHER
         }
+        if (busy) {
+            if (event.action == KeyEvent.ACTION_UP) state?.release(key)
+            return true
+        }
+        val s = state ?: ParentGestureState(n).also { state = it }
         val result = s.key(event.action, key, event.repeatCount, SystemClock.elapsedRealtime())
         if (s.waitingForHold() && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             handler.removeCallbacks(arm)
@@ -73,11 +76,14 @@ internal class ParentGestureKeys(
             val ticket = generation
             Thread {
                 // No raw sequence is persisted or logged.
-                val granted = ParentGesture.activate(context, candidate)
+                val granted = ParentGesture.verify(context, candidate)
                 handler.post {
                     if (ticket != generation) return@post
                     busy = false
-                    if (granted) onGranted()
+                    if (granted && ParentGesture.configured(context)) {
+                        ParentMode.enableFromGesture(DeviceRuntime.store)
+                        onGranted()
+                    }
                 }
             }.start()
         }

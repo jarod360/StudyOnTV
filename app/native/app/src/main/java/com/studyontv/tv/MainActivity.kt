@@ -128,7 +128,8 @@ open class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (::web.isInitialized && !webReleased && gesture.handle(event)) {
+        if ((page == "quiz" || page.startsWith("lock?")) &&
+            ::web.isInitialized && !webReleased && gesture.handle(event)) {
             upCount = 0; downCount = 0
             return true
         }

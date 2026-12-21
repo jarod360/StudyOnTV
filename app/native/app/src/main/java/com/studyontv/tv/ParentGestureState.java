@@ -15,16 +15,19 @@ final class ParentGestureState {
     private final int length;
     private boolean holding, armed, released;
     private long heldAt, expiresAt;
+    private int suppressed;
     private final StringBuilder sequence = new StringBuilder();
     ParentGestureState(int length) {
         if (length < 8 || length > 16) throw new IllegalArgumentException("Gesture length");
         this.length = length;
     }
-    void reset() {
+    void reset() { suppressed = 0; expire(); }
+    void expire() {
         holding = armed = released = false;
         heldAt = expiresAt = 0;
         sequence.setLength(0);
     }
+    void release(int key) { suppressed &= ~(1 << key); }
     boolean waitingForHold() { return holding && !armed; }
     boolean active() { return holding || armed; }
     Result longPress(long now) {
@@ -34,27 +37,35 @@ final class ParentGestureState {
         return new Result(CONSUMED | CUE, null);
     }
     Result key(int action, int key, int repeat, long now) {
+        int bit = 1 << key;
+        if (!active() && (suppressed & bit) != 0) {
+            if (action == UP) suppressed &= ~bit;
+            return new Result(CONSUMED, null);
+        }
         if (armed) {
-            if (now >= expiresAt) { reset(); return new Result(CONSUMED, null); }
+            if (action == DOWN) suppressed |= bit; else if (action == UP) suppressed &= ~bit;
+            if (now >= expiresAt) { expire(); return new Result(CONSUMED, null); }
             if (!released) {
                 if (action == UP && key == OK) released = true;
                 return new Result(CONSUMED, null);
             }
             if (action == UP || repeat != 0) return new Result(CONSUMED, null);
-            if (key < U || key > R) { reset(); return new Result(CONSUMED, null); }
+            if (key < U || key > R) { expire(); return new Result(CONSUMED, null); }
             sequence.append((char) ('0' + key));
             if (sequence.length() == length) {
                 String attempt = sequence.toString();
-                reset();
+                expire();
                 return new Result(CONSUMED, attempt);
             }
             return new Result(CONSUMED, null);
         }
         if (key == OK) {
             if (action == DOWN) {
+                suppressed |= bit;
                 if (repeat == 0 && !holding) { holding = true; heldAt = now; }
                 return new Result(CONSUMED, null);
             }
+            if (action == UP) suppressed &= ~bit;
             if (action == UP && holding && now - heldAt >= HOLD_MS) {
                 Result result = longPress(now);
                 released = true;
@@ -66,7 +77,7 @@ final class ParentGestureState {
             }
             return new Result(CONSUMED, null);
         }
-        if (holding) reset();
+        if (holding) expire();
         return new Result(0, null);
     }
 }
