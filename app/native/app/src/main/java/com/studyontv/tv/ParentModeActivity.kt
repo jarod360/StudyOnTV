@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -15,6 +16,11 @@ import android.widget.TextView
 class ParentModeActivity : Activity() {
     private lateinit var content: LinearLayout
     private var verified = false
+    private var gestureSetup = false
+    private var firstGesture: String? = null
+    private val gestureInput = StringBuilder()
+    private var gesturePrompt: TextView? = null
+    private var gesturePreview: TextView? = null
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun label(value: String, size: Float, padded: Boolean = true) = TextView(this).apply {
         text = value
@@ -38,6 +44,7 @@ class ParentModeActivity : Activity() {
 
     private fun showPassword() {
         verified = false
+        resetGestureEntry()
         content.removeAllViews()
         content.addView(label("家长验证", 28f))
         content.addView(label("请输入管理密码", 16f))
@@ -88,6 +95,7 @@ class ParentModeActivity : Activity() {
     }
 
     private fun showOptions() {
+        resetGestureEntry()
         content.removeAllViews()
         content.addView(label("家长免答题", 28f))
         content.addView(label("开启后暂停答题、不扣孩子观看余额，到期自动恢复。", 16f))
@@ -120,6 +128,9 @@ class ParentModeActivity : Activity() {
                 finish()
             }
         }
+        action(if (ParentGesture.configured(this)) "隐藏按键 · 8小时（已开启）" else "设置隐藏按键 · 8小时") {
+            if (verified) showGestureSettings()
+        }
         action("返回答题") {
             startActivity(Intent(this, MainActivity::class.java))
             finish()
@@ -129,6 +140,91 @@ class ParentModeActivity : Activity() {
             button.nextFocusDownId = actions[(index + 1).coerceAtMost(actions.lastIndex)].id
         }
         actions.first().requestFocus()
+    }
+
+
+    private fun resetGestureEntry() {
+        gestureSetup = false
+        firstGesture = null
+        gestureInput.setLength(0)
+        gesturePrompt = null
+        gesturePreview = null
+    }
+
+    private fun showGestureSettings(error: String? = null) {
+        if (!verified) return
+        resetGestureEntry()
+        content.removeAllViews()
+        content.addView(label("隐藏家长按键", 28f))
+        if (error != null) content.addView(label(error, 16f))
+        content.addView(label("默认关闭。答题界面长按确定约2秒，听到一声按键音后松开，再输入你设置的方向序列。验证成功免答题8小时，不弹页面。静音或系统关闭按键音时可能听不到。", 16f))
+        content.addView(label("短按确定在松开时仍选择答案；长按进入验证不会提交答案。序列错误5次暂停验证5分钟。不要让孩子看到设置过程。", 15f))
+        fun button(title: String, action: () -> Unit): Button = Button(this).apply {
+            text = title
+            parentActionStyle(primary = false)
+            setOnClickListener { if (verified) action() }
+            content.addView(this, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(10) })
+        }
+        val configure = button(if (ParentGesture.configured(this)) "重新设置方向序列" else "设置并开启") { startGestureEntry() }
+        button("关闭并清除隐藏按键") { ParentGesture.clear(this); showGestureSettings() }
+        button("返回免答题设置") { showOptions() }
+        configure.requestFocus()
+    }
+
+    private fun startGestureEntry() {
+        if (!verified) return
+        resetGestureEntry()
+        gestureSetup = true
+        content.removeAllViews()
+        content.addView(label("设置隐藏方向序列", 28f))
+        gesturePrompt = label("输入8–16个方向键，再按确定；随后需要重复一次。返回键取消。", 16f)
+        gesturePreview = label("", 22f)
+        content.addView(gesturePrompt)
+        content.addView(gesturePreview)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!gestureSetup || !verified) return super.dispatchKeyEvent(event)
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
+        val symbol = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> '1'
+            KeyEvent.KEYCODE_DPAD_DOWN -> '2'
+            KeyEvent.KEYCODE_DPAD_LEFT -> '3'
+            KeyEvent.KEYCODE_DPAD_RIGHT -> '4'
+            else -> null
+        }
+        if (symbol != null) {
+            if (gestureInput.length < 16) gestureInput.append(symbol)
+            gesturePreview?.text = gestureInput.map { when (it) { '1' -> "↑"; '2' -> "↓"; '3' -> "←"; else -> "→" } }.joinToString(" ")
+            return true
+        }
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BACK -> showGestureSettings()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (gestureInput.length < 8) {
+                    gesturePrompt?.text = "至少输入8个方向键，再按确定。"
+                } else if (firstGesture == null) {
+                    firstGesture = gestureInput.toString()
+                    gestureInput.setLength(0)
+                    gesturePreview?.text = ""
+                    gesturePrompt?.text = "请再输入相同序列，按确定保存。返回键取消。"
+                } else if (firstGesture != gestureInput.toString()) {
+                    firstGesture = null
+                    gestureInput.setLength(0)
+                    gesturePreview?.text = ""
+                    gesturePrompt?.text = "两次不同，请重新输入8–16个方向键。"
+                } else {
+                    try {
+                        ParentGesture.enroll(this, gestureInput.toString())
+                        showGestureSettings()
+                    } catch (_: Exception) {
+                        resetGestureEntry()
+                        showGestureSettings("保存失败，请重试。")
+                    }
+                }
+            }
+        }
+        return true
     }
 
     override fun onStop() {

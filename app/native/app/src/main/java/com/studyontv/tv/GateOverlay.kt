@@ -29,6 +29,12 @@ class GateOverlay(
     private var lastUp = 0L
     private var downCount = 0
     private var lastDown = 0L
+    private val gesture = ParentGestureKeys(context,
+        onShortOk = {
+            web?.let { WebShell(context).dispatchKey(it, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)) }
+        },
+        onGranted = { GateService.hideGates(); hide() })
     val isShowing: Boolean get() = attached
 
     fun show(reason: String): Boolean {
@@ -36,7 +42,12 @@ class GateOverlay(
         val page = if (reason == "timeup") "quiz" else "lock?reason=$reason"
         val view = web ?: WebShell(context).create("about:blank").also { created ->
             created.addJavascriptInterface(Bridge(), "SOTVNative")
+            created.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus -> if (!hasFocus) gesture.reset() }
             created.setOnKeyListener { _, key, event ->
+                if (gesture.handle(event)) {
+                    upCount = 0; downCount = 0
+                    return@setOnKeyListener true
+                }
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener key == KeyEvent.KEYCODE_BACK
                 if (key == KeyEvent.KEYCODE_DPAD_UP && event.repeatCount == 0) {
                     val now = android.os.SystemClock.elapsedRealtime()
@@ -82,12 +93,14 @@ class GateOverlay(
     }
 
     fun suspend() {
+        gesture.reset()
         val view = web ?: return
         if (attached) try { manager.removeViewImmediate(view) } catch (_: Exception) { }
         attached = false
     }
 
     fun hide() {
+        gesture.reset()
         val view = web ?: return
         suspend()
         web = null

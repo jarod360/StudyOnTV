@@ -29,6 +29,7 @@ object AdminAuth {
         prefs(context).edit().putString("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
             .putString("hash", Base64.encodeToString(hash(value, salt), Base64.NO_WRAP))
             .remove("failures").remove("blocked_until").commit()
+        ParentGesture.clear(context) // Changing the password revokes the alternate local credential.
         sessions.clear()
     }
 
