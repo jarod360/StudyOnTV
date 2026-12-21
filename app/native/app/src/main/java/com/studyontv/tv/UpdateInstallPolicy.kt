@@ -7,7 +7,7 @@ internal enum class UpdateInstallState(val button: String, val description: Stri
     DOWNLOADING("下载中 0%", "正在下载电视安装包。", false),
     DOWNLOAD("立即更新", "下载后覆盖安装即可，题库和设置不会丢。"),
     DOWNLOAD_FAILED("下载失败，重试", "请检查电视网络连接，再重试下载。"),
-    PERMISSION_PARENT_REQUIRED("请家长允许安装", "安装包已下载。请家长从管理页的「检查更新」打开安装权限，不用重新下载。", false),
+    PERMISSION_PARENT_REQUIRED("进入家长验证", "安装包已下载。家长验证后从「检查更新」开启安装权限，不用重新下载。"),
     PERMISSION("去允许安装应用", "安装包已下载。请在系统设置允许「题了个题」安装应用，返回后点「开始安装」。"),
     PERMISSION_SETTINGS_UNAVAILABLE("重新打开安装权限", "无法打开权限页。请到电视的设置 → 应用，允许「题了个题」安装未知应用。"),
     INSTALL("开始安装", "安装包已下载，可覆盖安装。"),

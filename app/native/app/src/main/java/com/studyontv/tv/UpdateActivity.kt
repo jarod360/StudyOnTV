@@ -168,8 +168,13 @@ class UpdateActivity : Activity() {
     private fun startUpdate(button: TextView, fromClick: Boolean = true) {
         if (!foreground || isFinishing || isDestroyed) return
         when (currentState()) {
-            UpdateInstallState.UNAVAILABLE, UpdateInstallState.DOWNLOADING,
-            UpdateInstallState.PERMISSION_PARENT_REQUIRED -> return
+            UpdateInstallState.UNAVAILABLE, UpdateInstallState.DOWNLOADING -> return
+            UpdateInstallState.PERMISSION_PARENT_REQUIRED -> {
+                // Even a forced update can reach the existing password gate,
+                // without exposing system settings to an unauthenticated prompt.
+                if (fromClick) startActivity(Intent(this, ParentActivity::class.java))
+                return
+            }
             UpdateInstallState.PERMISSION, UpdateInstallState.PERMISSION_SETTINGS_UNAVAILABLE -> {
                 if (fromClick) {
                     feedback = if (ApkInstaller.openInstallPermission(this)) {

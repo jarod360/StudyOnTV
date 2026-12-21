@@ -35,7 +35,7 @@ class UpdateInstallPolicyTest {
     @Test fun automaticPromptCannotOpenInstallSettingsWhilePermissionIsMissing() {
         assertEquals(UpdateInstallState.PERMISSION_PARENT_REQUIRED,
             state(ready = true, allowed = false, parentSettings = false))
-        assertFalse(UpdateInstallState.PERMISSION_PARENT_REQUIRED.enabled)
+        assertTrue(UpdateInstallState.PERMISSION_PARENT_REQUIRED.enabled)
         assertEquals(UpdateInstallState.INSTALL, state(ready = true, allowed = true, parentSettings = false))
     }
 
