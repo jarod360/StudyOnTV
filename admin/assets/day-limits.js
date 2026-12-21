@@ -53,6 +53,9 @@
     var host = doc.querySelector('.dashboard-content [role="tabpanel"][id$="-content-rules"]');
     if (!host) return;
     if (card && card.parentNode === host) return;
+    var draft = card && dirty ? {enabled: field('enabled').checked, minutes: field('minutes').value, dates: field('dates').value} : null;
+    // A React remount invalidates callbacks tied to the old card, but does not trap the new save button.
+    if (card) { epoch++; busy = false; }
     card = doc.createElement('section');
     card.id = 'sotv-day-limits';
     card.setAttribute('aria-label', '周末和手动节假日时长');
@@ -61,7 +64,11 @@
     card.addEventListener('input', function () { dirty = true; });
     card.addEventListener('change', function () { dirty = true; });
     card.querySelector('button').addEventListener('click', save);
-    fill(); showToday();
+    if (draft) {
+      field('enabled').checked = draft.enabled; field('minutes').value = draft.minutes;
+      field('dates').value = draft.dates;
+    } else { dirty = false; fill(); }
+    showToday();
   }
   async function save() {
     if (!card || busy) return;

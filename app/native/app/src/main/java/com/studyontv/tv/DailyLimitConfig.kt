@@ -6,17 +6,19 @@ import java.util.Calendar
 
 /** JSON boundary for the opt-in weekday vs weekend/parent-entered-holiday cap. */
 internal object DailyLimitConfig {
-    fun dates(config: JSONObject): List<String> {
-        val raw = config.optJSONArray("holidayDates") ?: return emptyList()
-        return (0 until raw.length()).mapNotNull {
-            raw.optString(it).takeIf { date -> DailyLimitPolicy.validDate(date) }
-        }
+    private fun holidayToday(config: JSONObject, dayKey: String): Boolean {
+        val raw = config.optJSONArray("holidayDates") ?: return false
+        // Save validates every date. Reads only compare today's real key, bounded to the accepted size.
+        return (0 until minOf(raw.length(), 366)).any { raw.opt(it) == dayKey }
     }
 
-    fun minutes(config: JSONObject, localDay: Calendar = Calendar.getInstance()): Int =
-        DailyLimitPolicy.resolve(config.getInt("dailyMinutes"),
+    fun minutes(config: JSONObject, localDay: Calendar = Calendar.getInstance()): Int {
+        val key = DailyLimitPolicy.dayKey(localDay)
+        return DailyLimitPolicy.resolve(config.getInt("dailyMinutes"),
             config.optBoolean("weekendDailyEnabled", false),
-            config.optInt("weekendDailyMinutes", 60), localDay, dates(config))
+            config.optInt("weekendDailyMinutes", 60), localDay,
+            if (holidayToday(config, key)) listOf(key) else emptyList())
+    }
 
     fun merge(input: JSONObject, next: JSONObject) {
         if (input.has("weekendDailyEnabled"))
