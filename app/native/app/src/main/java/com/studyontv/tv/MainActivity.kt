@@ -20,6 +20,12 @@ open class MainActivity : Activity() {
     private var lastDown = 0L
     private val parentHandler = Handler(Looper.getMainLooper())
     private var offeredUpdate: String? = null
+    private val gesture by lazy { ParentGestureKeys(this,
+        onShortOk = {
+            if (::web.isInitialized && !webReleased) web.evaluateJavascript("window.TV&&TV.select()", null)
+        },
+        onGranted = { GateService.hideGates(); finish() })
+    }
 
     private fun checkForUpdate() {
         if (this is GateActivity || isFinishing) return
@@ -122,6 +128,11 @@ open class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if ((page == "quiz" || page.startsWith("lock?")) &&
+            ::web.isInitialized && !webReleased && gesture.handle(event)) {
+            upCount = 0; downCount = 0
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -158,7 +169,13 @@ open class MainActivity : Activity() {
         return true
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) gesture.reset()
+    }
+
     override fun onPause() {
+        gesture.reset()
         parentHandler.removeCallbacks(parentCheck)
         super.onPause()
     }

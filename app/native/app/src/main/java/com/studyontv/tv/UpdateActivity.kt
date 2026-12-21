@@ -19,18 +19,31 @@ import org.json.JSONObject
 
 class UpdateActivity : Activity() {
     private var requiredUpdate = false
+    private var allowPermissionSettings = false
     private var updateButton: TextView? = null
+    private lateinit var updateStatus: TextView
+    private var release = OfferedTvUpdate("", "")
     private var downloading = false
+    private var foreground = false
+    private var feedback = UpdateFeedback.NONE
 
     override fun onResume() {
         super.onResume()
-        if (!downloading && ApkInstaller.alreadyDownloaded(this, 0)) {
-            updateButton?.apply {
-                isEnabled = true
-                text = "开始安装"
-                requestFocus()
-            }
-        }
+        foreground = true
+        if (!downloading) renderUpdateButton()
+    }
+
+    override fun onPause() {
+        foreground = false
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        // A verified parent's manual check must not inherit the stale auto-prompt.
+        if (intent == null || downloading) return
+        setIntent(intent)
+        recreate()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,13 +57,14 @@ class UpdateActivity : Activity() {
             JSONObject()
         }
         requiredUpdate = data.optBoolean("force", false)
+        allowPermissionSettings = intent.getBooleanExtra(EXTRA_FROM_PARENT_SETTINGS, false)
         val latest = data.optString("latest", "")
         val current = data.optString("current", Updater.currentVersion(this))
         val notes = data.optString("notes", "")
             .lineSequence()
             .filter { !it.contains("[force]", true) && it.isNotBlank() }
             .joinToString("\n")
-        val url = data.optString("url", "")
+        release = OfferedTvUpdate(latest, data.optString("url", ""))
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -85,7 +99,6 @@ class UpdateActivity : Activity() {
         root.addView(spacer, LinearLayout.LayoutParams(1, dp(22)))
 
         val go = TextView(this)
-        go.text = if (ApkInstaller.alreadyDownloaded(this, 0)) "开始安装" else "立即更新"
         go.textSize = 20f
         go.gravity = Gravity.CENTER
         go.setTextColor(0xFF14100A.toInt())
@@ -95,16 +108,20 @@ class UpdateActivity : Activity() {
             view.scaleX = if (focused) 1.05f else 1f
             view.scaleY = if (focused) 1.05f else 1f
         }
-        go.setOnClickListener { startUpdate(url, go) }
+        go.setOnClickListener { startUpdate(go) }
         updateButton = go
         root.addView(go, LinearLayout.LayoutParams(dp(320), dp(58)))
 
-        root.addView(label("下载后覆盖安装即可，题库和设置不会丢", 12f, 0xFF6E8BC4.toInt(), 10))
+        updateStatus = label("", 12f, 0xFF6E8BC4.toInt(), 10)
+        root.addView(updateStatus)
 
         setContentView(root)
-        if (url.isEmpty()) go.isEnabled = false else go.requestFocus()
-        if (intent.getBooleanExtra("auto", false) && url.isNotEmpty()) {
-            go.post { startUpdate(url, go) }
+        renderUpdateButton()
+        if (go.isEnabled) go.requestFocus()
+        // Auto-download may install as before when permission already exists,
+        // but it must never open a system permission page without a button press.
+        if (intent.getBooleanExtra("auto", false) && release.available) {
+            go.post { startUpdate(go, fromClick = false) }
         }
     }
 
@@ -124,40 +141,85 @@ class UpdateActivity : Activity() {
     }
 
     
-    private fun startUpdate(url: String, button: TextView) {
-        if (url.isEmpty()) { button.text = "没有下载地址"; return }
+    private fun currentState() = updateInstallState(
+        hasUrl = release.available,
+        downloading = downloading,
+        apkReady = !downloading && ApkInstaller.alreadyDownloaded(this, release),
+        canInstall = ApkInstaller.canRequestInstall(this),
+        settingsAllowed = allowPermissionSettings,
+        feedback = feedback
+    )
 
-        val ready = ApkInstaller.apkFile(this)
-        if (ApkInstaller.alreadyDownloaded(this, 0)) {
-            Prefs.setUpdateInProgress(this, true)
-            if (ApkInstaller.install(this, ready)) return
-            button.text = "请允许安装未知应用"
-            return
+    private fun renderUpdateButton() {
+        val button = updateButton ?: return
+        val state = currentState()
+        button.isEnabled = state.enabled
+        button.text = state.button
+        updateStatus.text = state.description
+    }
+
+    private fun handOffInstall() {
+        feedback = if (ApkInstaller.install(this, release)) {
+            UpdateFeedback.INSTALL_REQUESTED
+        } else UpdateFeedback.INSTALL_FAILED
+        renderUpdateButton()
+    }
+
+    private fun startUpdate(button: TextView, fromClick: Boolean = true) {
+        if (!foreground || isFinishing || isDestroyed) return
+        when (currentState()) {
+            UpdateInstallState.UNAVAILABLE, UpdateInstallState.DOWNLOADING -> return
+            UpdateInstallState.PERMISSION_PARENT_REQUIRED -> {
+                // Even a forced update can reach the existing password gate,
+                // without exposing system settings to an unauthenticated prompt.
+                if (fromClick) startActivity(Intent(this, ParentActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                        or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+                return
+            }
+            UpdateInstallState.PERMISSION, UpdateInstallState.PERMISSION_SETTINGS_UNAVAILABLE -> {
+                if (fromClick) {
+                    feedback = if (ApkInstaller.openInstallPermission(this)) {
+                        UpdateFeedback.NONE
+                    } else UpdateFeedback.SETTINGS_UNAVAILABLE
+                }
+                renderUpdateButton()
+                return
+            }
+            UpdateInstallState.INSTALL, UpdateInstallState.INSTALL_FAILED, UpdateInstallState.INSTALL_REQUESTED -> {
+                handOffInstall()
+                return
+            }
+            UpdateInstallState.DOWNLOAD, UpdateInstallState.DOWNLOAD_FAILED -> Unit
         }
 
-        Prefs.setUpdateInProgress(this, true)
+        feedback = UpdateFeedback.NONE
         downloading = true
-        button.isEnabled = false
-        button.text = "下载中 0%"
+        renderUpdateButton()
         Thread {
-            val file = ApkInstaller.download(this, url) { percent ->
+            val downloaded = ApkInstaller.download(this, release) { percent ->
                 runOnUiThread {
-                    button.text = if (percent in 1..99) "下载中 $percent%" else "正在安装…"
+                    if (!isFinishing && !isDestroyed && downloading)
+                        button.text = if (percent in 1..99) "下载中 $percent%" else "正在准备…"
                 }
             }
             runOnUiThread {
                 downloading = false
-                if (file != null && ApkInstaller.install(this, file)) {
-                    button.text = "正在安装…"
-                } else {
-                    button.isEnabled = true
-                    button.text = "下载失败，重试"
+                if (!isFinishing && !isDestroyed) {
+                    if (!downloaded) {
+                        feedback = UpdateFeedback.DOWNLOAD_FAILED
+                        renderUpdateButton()
+                    } else if (!foreground || !ApkInstaller.canRequestInstall(this)) {
+                        // Keep the validated APK; don't start an installer while this page is hidden.
+                        renderUpdateButton()
+                    } else {
+                        handOffInstall()
+                    }
                 }
             }
         }.apply { isDaemon = true }.start()
     }
 
-    
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (!requiredUpdate) finish() }
 
@@ -177,6 +239,10 @@ class UpdateActivity : Activity() {
             setColor(color)
             cornerRadius = dp(radiusDp).toFloat()
         }
+
+    companion object {
+        internal const val EXTRA_FROM_PARENT_SETTINGS = "fromParentSettings"
+    }
 
     private fun gradient(from: Int, to: Int, radiusDp: Int): android.graphics.drawable.Drawable =
         android.graphics.drawable.GradientDrawable(
