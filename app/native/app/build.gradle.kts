@@ -18,8 +18,8 @@ android {
         applicationId = "com.studyontv.tv"
         minSdk = 21          // Android 5.0
         targetSdk = 34
-        versionCode = 26
-        versionName = "0.3.0-family.22"
+        versionCode = 27
+        versionName = "0.3.0-family.23"
     }
 
     flavorDimensions += "device"

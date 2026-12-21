@@ -2,6 +2,7 @@ package com.studyontv.tv
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
@@ -107,6 +108,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "studyontv.db", n
             .put("wrongThreshold", 3).put("extraQuestions", 2)
             .put("difficultyRewardEnabled", false)
             .put("difficultyRewards", JSONObject().put("1", 1).put("2", 2).put("3", 3).put("4", 4).put("5", 5))
+            .put("weekendDailyEnabled", false).put("weekendDailyMinutes", 60).put("holidayDates", JSONArray())
             .put("version", 1)
         val saved = try { JSONObject(get("config", "{}")) } catch (e: Exception) { JSONObject() }
         saved.keys().forEach { defaults.put(it, saved.get(it)) }
@@ -123,7 +125,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "studyontv.db", n
         val next = config()
         val ranges = mapOf("dailyMinutes" to 1..480, "sessionMinutes" to 1..120,
             "questionsPerRound" to 1..100, "roundsPerDay" to 1..100,
-            "wrongThreshold" to 1..100, "extraQuestions" to 1..100)
+            "wrongThreshold" to 1..100, "extraQuestions" to 1..100, "weekendDailyMinutes" to 1..480)
         ranges.forEach { (key, range) ->
             if (input.has(key)) {
                 val value = input.getDouble(key)
@@ -160,6 +162,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "studyontv.db", n
             next.put("difficultyRewards", rewards)
         }
         require(next.optBoolean("allDay") || next.getString("windowStart") != next.getString("windowEnd")) { "开始与结束时间不能相同；全天请开启全天可用" }
+        DailyLimitConfig.merge(input, next)
         next.put("version", next.optInt("version", 1) + 1)
         set("config", next.toString())
         return next
@@ -171,23 +174,53 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "studyontv.db", n
         if (!subject.isNullOrEmpty()) { where.append(" AND subject=?"); args.add(subject) }
         if (!level.isNullOrEmpty()) { where.append(" AND level=?"); args.add(level) }
         val out = JSONArray()
-        val source = if (spaced) "questions LEFT JOIN question_progress progress ON questions.id=progress.qid" else "questions"
-        val order = if (spaced) "CASE WHEN progress.due_at<=${System.currentTimeMillis()} THEN 0 WHEN progress.qid IS NULL THEN 1 ELSE 2 END, progress.due_at ASC, RANDOM()" else "RANDOM()"
+        val source = questionSource(spaced)
+        val order = questionOrder(spaced)
         readableDatabase.rawQuery("SELECT questions.* FROM $source WHERE $where ORDER BY $order LIMIT ${limit.coerceIn(1, 5000)}", args.toTypedArray()).use { c ->
             while (c.moveToNext()) {
-                val details = c.getString(c.getColumnIndexOrThrow("details"))
-                val item = if (details.isNullOrEmpty()) JSONObject() else JSONObject(details)
-                item.put("id", c.getString(c.getColumnIndexOrThrow("id")))
-                    .put("q", c.getString(c.getColumnIndexOrThrow("stem")))
-                    .put("a", JSONArray(c.getString(c.getColumnIndexOrThrow("options"))))
-                    .put("k", c.getInt(c.getColumnIndexOrThrow("answer")))
-                    .put("difficulty", c.getInt(c.getColumnIndexOrThrow("difficulty")))
-                    .put("tip", c.getString(c.getColumnIndexOrThrow("tip")) ?: "")
-                if (!item.has("type")) item.put("type", "single")
-                out.put(item)
+                out.put(questionFromCursor(c))
             }
         }
         return out
+    }
+
+    private fun questionSource(spaced: Boolean) =
+        if (spaced) "questions LEFT JOIN question_progress progress ON questions.id=progress.qid" else "questions"
+
+    private fun questionOrder(spaced: Boolean) =
+        if (spaced) "CASE WHEN progress.due_at<=${System.currentTimeMillis()} THEN 0 WHEN progress.qid IS NULL THEN 1 ELSE 2 END, progress.due_at ASC, RANDOM()" else "RANDOM()"
+
+    private fun questionFromCursor(c: Cursor): JSONObject {
+        val details = c.getString(c.getColumnIndexOrThrow("details"))
+        val item = if (details.isNullOrEmpty()) JSONObject() else JSONObject(details)
+        item.put("id", c.getString(c.getColumnIndexOrThrow("id")))
+            .put("q", c.getString(c.getColumnIndexOrThrow("stem")))
+            .put("a", JSONArray(c.getString(c.getColumnIndexOrThrow("options"))))
+            .put("k", c.getInt(c.getColumnIndexOrThrow("answer")))
+            .put("difficulty", c.getInt(c.getColumnIndexOrThrow("difficulty")))
+            .put("tip", c.getString(c.getColumnIndexOrThrow("tip")) ?: "")
+        if (!item.has("type")) item.put("type", "single")
+        return item
+    }
+    
+    /** Only IDs are read for coverage; one question is then loaded with a bound ID.
+     * There is no 5000-row or SQL-variable truncation, and one DB snapshot covers both reads. */
+    internal fun pickRoundQuestion(presentedIds: Set<String>, lastId: String?, spaced: Boolean): Pair<JSONObject, Set<String>>? {
+        val db = readableDatabase
+        db.beginTransaction()
+        try {
+            val ids = ArrayList<String>()
+            db.rawQuery("SELECT questions.id FROM ${questionSource(spaced)} WHERE enabled=1 ORDER BY ${questionOrder(spaced)}", null).use { c ->
+                while (c.moveToNext()) ids.add(c.getString(0))
+            }
+            val pick = RoundQuestionPicker.pick(ids, presentedIds, lastId)
+            val question = if (pick == null) null else db.rawQuery(
+                "SELECT questions.* FROM questions WHERE enabled=1 AND id=? LIMIT 1", arrayOf(pick.id)).use { c ->
+                if (c.moveToFirst()) questionFromCursor(c) else null
+            }
+            db.setTransactionSuccessful()
+            return if (question == null || pick == null) null else question to pick.presentedIds
+        } finally { db.endTransaction() }
     }
 
     fun countQuestions(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM questions WHERE enabled=1", null).use {
