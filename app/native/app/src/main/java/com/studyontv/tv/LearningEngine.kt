@@ -93,14 +93,14 @@ class LearningEngine(private val store: LocalStore) {
     private fun active(): JSONObject? = store.get("active_round").takeIf { it.isNotEmpty() }?.let { JSONObject(it) }
 
     private fun nextQuestion(round: JSONObject) {
-        val bank = store.questions(limit = 2, spaced = store.config().optBoolean("spacedRepetitionEnabled"))
-        require(bank.length() > 0) { "题库为空，请由家长添加题目" }
-        val last = round.optJSONObject("question")?.optString("id")
-        var question = bank.getJSONObject(0)
-        for (i in 0 until bank.length()) {
-            if (bank.getJSONObject(i).optString("id") != last) { question = bank.getJSONObject(i); break }
-        }
-        round.put("question", question).put("nonce", UUID.randomUUID().toString())
+        val history = round.optJSONArray("presentedIds")
+        val seen = if (history == null) emptySet() else (0 until history.length())
+            .map { history.optString(it) }.filter { it.isNotEmpty() }.toSet()
+        val picked = store.pickRoundQuestion(seen, round.optJSONObject("question")?.optString("id"),
+            spaced = store.config().optBoolean("spacedRepetitionEnabled"))
+            ?: throw IllegalArgumentException("题库为空，请由家长添加题目")
+        round.put("question", picked.first).put("presentedIds", JSONArray(picked.second.toList()))
+            .put("nonce", UUID.randomUUID().toString())
         round.put("extra", if (round.optString("mode") == "practice") number("extra_pool") > 0 else round.optInt("answered") >= round.getInt("target"))
     }
 
@@ -109,6 +109,7 @@ class LearningEngine(private val store: LocalStore) {
         val question = copy.getJSONObject("question")
         listOf("k", "answers", "correctIndices", "tip", "modelAnswer", "rubric").forEach { question.remove(it) }
         copy.remove("rules")
+        copy.remove("presentedIds")
         return copy.put("extraPool", number("extra_pool")).put("status", status())
     }
 
