@@ -4,6 +4,9 @@ import android.graphics.drawable.GradientDrawable
 import android.widget.Button
 import android.widget.EditText
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.content.Context
+import android.view.KeyEvent
 
 fun Button.learningStyle(primary: Boolean = false) {
     val density = resources.displayMetrics.density
@@ -35,6 +38,32 @@ fun EditText.tvPasswordMask() {
     if (!DeviceBridge.isTv(context)) return
     imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     transformationMethod = BriefPasswordTransformation(this)
+    useTvPasswordIme()
+}
+
+/**
+ * Ask Android's currently selected IME for this native password field on click/OK.
+ * Do not switch IMEs, open a phone input app or show a keyboard merely on page entry.
+ */
+private fun EditText.useTvPasswordIme() {
+    fun requestKeyboard() {
+        post {
+            if (isEnabled && isShown && isAttachedToWindow && hasFocus() && hasWindowFocus()) {
+                (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+    setOnClickListener { requestFocus(); requestKeyboard() }
+    setOnKeyListener { _, key, event ->
+        if (key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER &&
+            key != KeyEvent.KEYCODE_NUMPAD_ENTER) return@setOnKeyListener false
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            requestFocus()
+            requestKeyboard()
+        }
+        true
+    }
 }
 
 /** Shared native TV parent button, matching ParentActivity's original orange gradient. */

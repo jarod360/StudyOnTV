@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
+const d='app/native/app/src/main/java/com/studyontv/tv/';
+const read=p=>readFileSync(resolve(root,d+p),'utf8'), ui=read('FreshUi.kt');
+const part=ui.slice(ui.indexOf('fun EditText.tvPasswordMask()'),ui.indexOf('/** Shared native TV parent button'));
+assert.match(part,/if \(!DeviceBridge.isTv\(context\)\) return/);
+assert.match(part,/InputMethodManager/);assert.match(part,/showSoftInput\(this, InputMethodManager.SHOW_IMPLICIT\)/);
+assert.match(part,/setOnClickListener/);assert.match(part,/event.action == KeyEvent.ACTION_UP && !event.isCanceled/);
+assert.match(part,/isAttachedToWindow && hasFocus\(\) && hasWindowFocus\(\)/);
+assert.doesNotMatch(part,/setInputMethod|setInputMethodAndSubtype|Settings\.Secure|startActivity|performGlobalAction|onFocusChangeListener/);
+for(const p of ['ParentActivity.kt','ParentModeActivity.kt'])assert.match(read(p),/tvPasswordMask\(\)/);
+console.log('4/4 native password IME source checks passed; current-IME physical behavior not tested.');
