@@ -107,6 +107,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "studyontv.db", n
             .put("wrongThreshold", 3).put("extraQuestions", 2)
             .put("difficultyRewardEnabled", false)
             .put("difficultyRewards", JSONObject().put("1", 1).put("2", 2).put("3", 3).put("4", 4).put("5", 5))
+            .put("weekendDailyEnabled", false).put("weekendDailyMinutes", 60).put("holidayDates", JSONArray())
             .put("version", 1)
         val saved = try { JSONObject(get("config", "{}")) } catch (e: Exception) { JSONObject() }
         saved.keys().forEach { defaults.put(it, saved.get(it)) }
@@ -123,7 +124,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "studyontv.db", n
         val next = config()
         val ranges = mapOf("dailyMinutes" to 1..480, "sessionMinutes" to 1..120,
             "questionsPerRound" to 1..100, "roundsPerDay" to 1..100,
-            "wrongThreshold" to 1..100, "extraQuestions" to 1..100)
+            "wrongThreshold" to 1..100, "extraQuestions" to 1..100, "weekendDailyMinutes" to 1..480)
         ranges.forEach { (key, range) ->
             if (input.has(key)) {
                 val value = input.getDouble(key)
@@ -160,6 +161,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "studyontv.db", n
             next.put("difficultyRewards", rewards)
         }
         require(next.optBoolean("allDay") || next.getString("windowStart") != next.getString("windowEnd")) { "开始与结束时间不能相同；全天请开启全天可用" }
+        DailyLimitConfig.merge(input, next)
         next.put("version", next.optInt("version", 1) + 1)
         set("config", next.toString())
         return next

@@ -56,10 +56,12 @@ class LearningEngine(private val store: LocalStore) {
         val c = store.config()
         val remaining = number("credit_ms")
         val used = number("used_ms")
+        val localDay = Calendar.getInstance()
+        val todayLimit = DailyLimitConfig.minutes(c, localDay)
         val rounds = store.roundsDoneToday()
         val parentActive = ParentMode.active(store)
         val reason = if (parentActive) "" else when {
-            used >= c.getLong("dailyMinutes") * 60000 -> "quota"
+            used >= todayLimit * 60000L -> "quota"
             remaining <= 0 && rounds >= c.getInt("roundsPerDay") -> "rounds"
             !inWindow(c) -> "schedule"
             remaining > 0 -> ""
@@ -67,6 +69,7 @@ class LearningEngine(private val store: LocalStore) {
         }
         val nextAt = if (reason in listOf("quota", "rounds", "schedule")) nextAvailable(c, reason != "schedule") else 0L
         return JSONObject().put("remainingSeconds", remaining / 1000).put("usedMinutes", used / 60000.0)
+            .put("todayLimitMinutes", todayLimit).put("todayLimitDate", DailyLimitPolicy.dayKey(localDay))
             .put("extraPool", number("extra_pool")).put("wrongProgress", number("wrong_progress"))
             .put("parentModeActive", parentActive).put("parentModeUntil", ParentMode.until(store))
             .put("nextAvailableAt", nextAt)
@@ -78,7 +81,7 @@ class LearningEngine(private val store: LocalStore) {
         if (ParentMode.active(store)) return
         day()
         val amount = min(milliseconds.coerceIn(0, 5000), min(number("credit_ms"),
-            (store.config().getLong("dailyMinutes") * 60000 - number("used_ms")).coerceAtLeast(0)))
+            (DailyLimitConfig.minutes(store.config()) * 60000L - number("used_ms")).coerceAtLeast(0)))
         if (amount <= 0) return
         val db = store.writableDatabase
         db.beginTransaction()
@@ -258,7 +261,7 @@ class LearningEngine(private val store: LocalStore) {
                 var grant = 0L
                 if (passed) {
                     val requested = if (rules.optBoolean("difficultyRewardEnabled")) round.getLong("earnedMs") else rules.getLong("sessionMinutes") * 60000
-                    val budget = store.config().getLong("dailyMinutes") * 60000 - number("used_ms") - number("credit_ms")
+                    val budget = DailyLimitConfig.minutes(store.config()) * 60000L - number("used_ms") - number("credit_ms")
                     grant = min(requested, budget.coerceAtLeast(0))
                     put("credit_ms", number("credit_ms") + grant)
                     store.logEvent("quiz_pass", JSONObject().put("roundId", round.getString("id")).put("minutes", grant / 60000.0))
