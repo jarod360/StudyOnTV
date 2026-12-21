@@ -104,7 +104,7 @@ jobs:
             [[ "$badging" == *"versionName='0.3.0-family.$family'"* ]] || { echo "unexpected versionName"; exit 1; }
             signer_info="$("$tools/apksigner" verify --print-certs --verbose "$apk")"
             printf '%s\n' "$signer_info" | grep -E 'signers:|certificate SHA-256 digest:' || true
-            cert="$(sed -n 's/^[^:]*certificate SHA-256 digest:[[:space:]]*\([[:xdigit:]]\{64\}\)[[:space:]]*$/\1/p' <<< "$signer_info" | sort -u)"
+            cert="$(sed -n 's/^.*certificate SHA-256 digest:[[:space:]]*\([[:xdigit:]]\{64\}\)[[:space:]]*$/\1/p' <<< "$signer_info" | sort -u)"
             [[ "$cert" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "could not isolate one signer certificate"; exit 1; }
             printf '%s\n' "$cert" > "$RUNNER_TEMP/family.$family.cert"
           done
