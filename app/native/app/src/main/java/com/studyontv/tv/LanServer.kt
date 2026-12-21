@@ -116,9 +116,11 @@ class LanServer(
             return if (session == null) json(out, 401, err("管理密码错误，连续错误 5 次后需等待一分钟"))
                 else json(out, 200, JSONObject().put("token", session).put("expiresIn", 43200))
         }
+        var adminAccess = false
         if (path.startsWith("/api/") && path != "/api/hello") {
             val adminKey = headers["x-admin-key"]
-            val authorized = deviceAccess || AdminAuth.valid(token) || (adminKey != null && AdminAuth.verify(context, adminKey))
+            adminAccess = AdminAuth.valid(token) || (adminKey != null && AdminAuth.verify(context, adminKey))
+            val authorized = deviceAccess || adminAccess
             if (!authorized) return json(out, 401, err("unauthorized"))
         }
 
@@ -142,10 +144,7 @@ class LanServer(
                     .put("today", store.todayStats())
                     .put("questions", store.countQuestions())
                         .put("roundsDoneToday", store.roundsDoneToday())
-                        .put("monitoring", JSONObject()
-                            .put("foregroundPackage", Foreground.current(context) ?: "")
-                            .put("usageAccess", Foreground.hasUsageAccess(context))
-                            .put("accessibilityConnected", WatchAccessibilityService.connected))
+                        .put("monitoring", ForegroundInfo.monitoring(context, adminAccess))
                         .put("repetition", store.repetitionStats())
                         .put("learning", DeviceRuntime.learning.status()))
             }
