@@ -20,6 +20,7 @@ android {
         targetSdk = 34
         versionCode = 27
         versionName = "0.3.0-family.23"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     flavorDimensions += "device"
@@ -79,6 +80,9 @@ android {
 dependencies {
     // No third-party runtime dependencies; JUnit is for local regression tests only.
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core:1.6.1")
 }
 
 // 把网页和题库同步进 assets（仓库里只维护 app/web、admin、data/seed.json 三份源）

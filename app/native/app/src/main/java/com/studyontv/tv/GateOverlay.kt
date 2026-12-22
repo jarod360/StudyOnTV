@@ -23,6 +23,8 @@ class GateOverlay(
     private val handler = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var web: WebView? = null
+    private var frame: GateInputFrame? = null
+    private val confirmPress = TvConfirmPress()
     private var attached = false
     private var currentReason = ""
     private var upCount = 0
@@ -42,32 +44,12 @@ class GateOverlay(
         val page = if (reason == "timeup") "quiz" else "lock?reason=$reason"
         val view = web ?: WebShell(context).create("about:blank").also { created ->
             created.addJavascriptInterface(Bridge(), "SOTVNative")
-            created.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus -> if (!hasFocus) gesture.reset() }
-            created.setOnKeyListener { _, key, event ->
-                if (gesture.handle(event)) {
-                    upCount = 0; downCount = 0
-                    return@setOnKeyListener true
-                }
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener key == KeyEvent.KEYCODE_BACK
-                if (key == KeyEvent.KEYCODE_DPAD_UP && event.repeatCount == 0) {
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    upCount = if (now - lastUp < 1600) upCount + 1 else 1
-                    lastUp = now
-                    if (upCount >= 5) { upCount = 0; Bridge().openParent(); return@setOnKeyListener true }
-                } else if (event.repeatCount == 0) upCount = 0
-                if (key == KeyEvent.KEYCODE_DPAD_DOWN && event.repeatCount == 0) {
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    downCount = if (now - lastDown < 1600) downCount + 1 else 1
-                    lastDown = now
-                    if (downCount >= 5) {
-                        downCount = 0
-                        Bridge().openParentMode()
-                        return@setOnKeyListener true
-                    }
-                } else if (event.repeatCount == 0) downCount = 0
-                if (key == KeyEvent.KEYCODE_BACK) return@setOnKeyListener true
-                WebShell(context).dispatchKey(created, key, event)
+            created.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus ->
+                if (!hasFocus) gesture.reset()
+                if (!hasFocus) confirmPress.reset()
             }
+            // Keep the non-TV legacy path; TV keys are captured by the real window root.
+            if (!DeviceBridge.isTv(context)) created.setOnKeyListener { _, _, event -> dispatchGateKey(event) }
             web = created
             currentReason = reason
             created.loadUrl(Prefs.localBase(context) + "#/$page")
@@ -76,13 +58,19 @@ class GateOverlay(
             currentReason = reason
             view.loadUrl(Prefs.localBase(context) + "#/$page")
         }
+        val root = frame ?: GateInputFrame(context) { event ->
+            DeviceBridge.isTv(context) && dispatchGateKey(event)
+        }.also {
+            it.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+            frame = it
+        }
         val params = WindowManager.LayoutParams(-1, -1, windowType,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.OPAQUE)
         params.gravity = Gravity.TOP or Gravity.START
         params.title = "StudyOnTV gate"
         return try {
             view.visibility = View.VISIBLE
-            manager.addView(view, params)
+            manager.addView(root, params)
             attached = true
             view.requestFocus()
             true
@@ -94,8 +82,9 @@ class GateOverlay(
 
     fun suspend() {
         gesture.reset()
-        val view = web ?: return
-        if (attached) try { manager.removeViewImmediate(view) } catch (_: Exception) { }
+        confirmPress.reset()
+        val root = frame ?: return
+        if (attached) try { manager.removeViewImmediate(root) } catch (_: Exception) { }
         attached = false
     }
 
@@ -104,7 +93,38 @@ class GateOverlay(
         val view = web ?: return
         suspend()
         web = null
+        frame?.removeAllViews()
+        frame = null
         view.destroy()
+    }
+
+    private fun dispatchGateKey(event: KeyEvent): Boolean {
+        val created = web ?: return false
+        val key = event.keyCode
+        if (gesture.handle(event)) {
+            upCount = 0; downCount = 0
+            return true
+        }
+        if (DeviceBridge.isTv(context) && confirmPress.consume(event)) return true
+        if (event.action != KeyEvent.ACTION_DOWN) return key == KeyEvent.KEYCODE_BACK
+        if (key == KeyEvent.KEYCODE_DPAD_UP && event.repeatCount == 0) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            upCount = if (now - lastUp < 1600) upCount + 1 else 1
+            lastUp = now
+            if (upCount >= 5) { upCount = 0; Bridge().openParent(); return true }
+        } else if (event.repeatCount == 0) upCount = 0
+        if (key == KeyEvent.KEYCODE_DPAD_DOWN && event.repeatCount == 0) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            downCount = if (now - lastDown < 1600) downCount + 1 else 1
+            lastDown = now
+            if (downCount >= 5) {
+                downCount = 0
+                Bridge().openParentMode()
+                return true
+            }
+        } else if (event.repeatCount == 0) downCount = 0
+        if (key == KeyEvent.KEYCODE_BACK) return true
+        return WebShell(context).dispatchKey(created, key, event)
     }
 
     private inner class Bridge {

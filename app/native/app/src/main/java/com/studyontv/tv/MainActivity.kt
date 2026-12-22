@@ -14,6 +14,7 @@ open class MainActivity : Activity() {
     protected lateinit var web: WebView
     private var webReleased = false
     private var page = "quiz"
+    private val confirmPress = TvConfirmPress()
     private var upCount = 0
     private var lastUp = 0L
     private var downCount = 0
@@ -156,6 +157,7 @@ open class MainActivity : Activity() {
             } else downCount = 0
         }
         if (!DeviceBridge.isTv(this) && event.keyCode == KeyEvent.KEYCODE_ENTER) return super.dispatchKeyEvent(event)
+        if (DeviceBridge.isTv(this) && confirmPress.consume(event)) return true
         val action = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> "move('left')"
             KeyEvent.KEYCODE_DPAD_RIGHT -> "move('right')"
@@ -172,10 +174,12 @@ open class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) gesture.reset()
+        if (!hasFocus) confirmPress.reset()
     }
 
     override fun onPause() {
         gesture.reset()
+        confirmPress.reset()
         parentHandler.removeCallbacks(parentCheck)
         super.onPause()
     }
