@@ -51,6 +51,13 @@ class ParentModeBackInstrumentedTest {
         click(scenario, "设置快捷验证")
         await(scenario) { hasText(it, "隐藏家长按键") }
     }
+    private fun awaitExited(scenario: ActivityScenario<ParentModeActivity>) {
+        repeat(60) {
+            if (scenario.state == Lifecycle.State.DESTROYED) return
+            Thread.sleep(100)
+        }
+        assertEquals(Lifecycle.State.DESTROYED, scenario.state)
+    }
     private fun back() {
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         instrumentation.waitForIdleSync()
@@ -69,7 +76,7 @@ class ParentModeBackInstrumentedTest {
             openSettings(scenario); back()
             await(scenario) { hasText(it, "家长免答题") }
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
-            back(); assertEquals(Lifecycle.State.DESTROYED, scenario.state)
+            back(); awaitExited(scenario)
         }
     }
     @Test fun entryBackReturnsSettingsThenMenuWithoutAnyInput() {
@@ -87,11 +94,11 @@ class ParentModeBackInstrumentedTest {
             await(scenario) { hasText(it, "请输入管理密码") }
             login(scenario); openSettings(scenario); scenario.recreate()
             await(scenario) { hasText(it, "请输入管理密码") }
-            back(); assertEquals(Lifecycle.State.DESTROYED, scenario.state)
+            back(); awaitExited(scenario)
         }
         ActivityScenario.launch(ParentModeActivity::class.java).use { scenario ->
             await(scenario) { hasText(it, "请输入管理密码") }
-            back(); assertEquals(Lifecycle.State.DESTROYED, scenario.state)
+            back(); awaitExited(scenario)
         }
     }
 }
