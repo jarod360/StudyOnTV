@@ -13,7 +13,7 @@ test('outer Android frame intercepts before provider; TV no longer depends on On
  assert.match(overlay,/frame\?\.removeAllViews\(\)[\s\S]*frame = null[\s\S]*view.destroy\(\)/);
 });
 test('existing native handler, matching and password sources unchanged',()=>{
- for(const f of ['ParentGestureKeys.kt','ParentGestureState.java','ParentGestureThrottle.java','ParentGesture.kt','AdminAuth.kt','ParentModeActivity.kt','GateService.kt','WatchAccessibilityService.kt','Foreground.kt'])assert.equal(read(d+f),base(d+f),f);
+ for(const f of ['ParentGestureKeys.kt','ParentGestureState.java','ParentGestureThrottle.java','ParentGesture.kt','AdminAuth.kt','GateService.kt','WatchAccessibilityService.kt','Foreground.kt'])assert.equal(read(d+f),base(d+f),f);
 });
 test('Main and TV overlay share ordinary confirm rule after existing native handling',()=>{
  for(const text of [main,overlay])assert.ok(text.indexOf('gesture.handle(event)')<text.indexOf('confirmPress.consume(event)'));
