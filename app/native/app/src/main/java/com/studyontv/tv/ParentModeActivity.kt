@@ -16,6 +16,7 @@ import android.widget.TextView
 class ParentModeActivity : Activity() {
     private lateinit var content: LinearLayout
     private var verified = false
+    private var screen = ParentScreen.PASSWORD
     private var gestureSetup = false
     private var firstGesture: String? = null
     private val gestureInput = StringBuilder()
@@ -44,6 +45,7 @@ class ParentModeActivity : Activity() {
 
     private fun showPassword() {
         verified = false
+        screen = ParentScreen.PASSWORD
         resetGestureEntry()
         content.removeAllViews()
         content.addView(label("家长验证", 28f))
@@ -95,6 +97,7 @@ class ParentModeActivity : Activity() {
     }
 
     private fun showOptions() {
+        screen = ParentScreen.OPTIONS
         resetGestureEntry()
         content.removeAllViews()
         content.addView(label("家长免答题", 28f))
@@ -119,6 +122,11 @@ class ParentModeActivity : Activity() {
         }
         listOf(60 to "免答题 1 小时", 120 to "免答题 2 小时", 240 to "免答题 4 小时",
             0 to "立即恢复管控").forEach { (minutes, title) ->
+            if (minutes == 0) {
+                action(if (ParentGesture.configured(this)) "快捷验证 · 8小时" else "设置快捷验证") {
+                    if (verified) showGestureSettings()
+                }
+            }
             action(title) {
                 ParentMode.set(DeviceRuntime.store, minutes)
                 GateService.hideGates()
@@ -127,9 +135,6 @@ class ParentModeActivity : Activity() {
                 // previous player/task without relaunching it or forcing playback.
                 finish()
             }
-        }
-        action(if (ParentGesture.configured(this)) "隐藏按键 · 8小时（已开启）" else "设置隐藏按键 · 8小时") {
-            if (verified) showGestureSettings()
         }
         action("返回答题") {
             startActivity(Intent(this, MainActivity::class.java))
@@ -153,6 +158,7 @@ class ParentModeActivity : Activity() {
 
     private fun showGestureSettings(error: String? = null) {
         if (!verified) return
+        screen = ParentScreen.GESTURE_SETTINGS
         resetGestureEntry()
         content.removeAllViews()
         content.addView(label("隐藏家长按键", 28f))
@@ -173,6 +179,7 @@ class ParentModeActivity : Activity() {
 
     private fun startGestureEntry() {
         if (!verified) return
+        screen = ParentScreen.GESTURE_ENTRY
         resetGestureEntry()
         gestureSetup = true
         content.removeAllViews()
@@ -225,6 +232,15 @@ class ParentModeActivity : Activity() {
             }
         }
         return true
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        when (parentBackTarget(screen, verified)) {
+            ParentScreen.OPTIONS -> showOptions()
+            ParentScreen.GESTURE_SETTINGS -> showGestureSettings()
+            else -> super.onBackPressed()
+        }
     }
 
     override fun onStop() {
