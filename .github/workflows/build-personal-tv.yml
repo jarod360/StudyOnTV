@@ -1,13 +1,74 @@
-name: Build personal TV APK
+name: Isolated family23 two-minute QA (never publishes)
 on:
   push:
-    branches: [main, feat/parent-bypass-and-device-admin]
+    branches: [qa/family23-overlay-native-dispatch]
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   tv:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Scope and privacy contracts plus existing regressions
+        run: |
+          set -euo pipefail
+          node scripts/test-qa-input-probe.mjs
+          node scripts/test-native-key-dispatch.mjs
+          bash scripts/test-parent-gesture.sh
+          node scripts/test-parent-gesture-integration.mjs
+          node scripts/test-parent-mode-return.mjs
+          node scripts/test-tv-password-ime.mjs
+          bash scripts/test-round-question-picker.sh
+          node scripts/test-round-question-integration.mjs
+          node scripts/test-day-limits.mjs
+          node scripts/test-day-limits-lifecycle.mjs
+          node scripts/test-foreground-status.mjs
+          node scripts/test-family23-dashboard-integration.mjs
+      - name: Verify default build still keeps eight hours
+        run: gradle -p app/native :app:testTvReleaseUnitTest --no-daemon
+      - name: Compile and test explicit two-minute QA build
+        run: gradle -p app/native :app:testTvReleaseUnitTest :app:assembleTvRelease -PqaParentModeTest=true --no-daemon
+      - name: Sign QA with unchanged family signer and verify identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          keystore="signing/studyontv.jks"
+          test -s "$keystore"
+          tools="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          apk="dist/StudyOnTV-TV-family23-QA-native-dispatch.apk"
+          "$tools/zipalign" -f -p 4 app/native/app/build/outputs/apk/tv/release/app-tv-release-unsigned.apk dist/aligned.apk
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias studyontv --ks-pass pass:android --key-pass pass:android --out "$apk" dist/aligned.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee dist/signature.txt
+          grep -iq '2324524117d8667d549a69b560db00427d2a720310d1bcb5947f4e0be779b57f' dist/signature.txt
+          "$tools/aapt2" dump badging "$apk" > dist/badging.txt
+          head -1 dist/badging.txt | tee dist/identity.txt
+          rm dist/badging.txt
+          grep -q "name='com.studyontv.tv' versionCode='27' versionName='0.3.0-family.23'" dist/identity.txt
+          grep -R 'QA_PARENT_MODE_TEST = true' app/native/app/build/generated/source/buildConfig/tv/release/
+          rm dist/aligned.apk
+          (cd dist && sha256sum StudyOnTV-TV-family23-QA-native-dispatch.apk > SHA256SUMS)
+          cat dist/SHA256SUMS
+          printf 'QA ONLY. Original verification and keys unchanged. Verified grant lasts 2 minutes. Same package/signer/version 27; never install via normal updater.\n' > dist/QA-README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyOnTV-TV-family23-QA-native-dispatch
+          path: dist/
+          retention-days: 7
+
+  android_dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,38 +78,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Compile Android TV
-        run: gradle -p app/native :app:assembleTvRelease --no-daemon
-      - name: Sign APK with repository family key
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          keystore="signing/studyontv.jks"
-          test -s "$keystore"
-          version="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/native/app/build.gradle.kts | head -1)"
-          test -n "$version"
-          apk="StudyOnTV-TV-v${version}.apk"
-          printf 'RELEASE_TAG=v%s\nAPK_FILENAME=%s\n' "$version" "$apk" >> "$GITHUB_ENV"
-          tools="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools/zipalign" -f -p 4 app/native/app/build/outputs/apk/tv/release/app-tv-release-unsigned.apk dist/aligned.apk
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias studyontv --ks-pass pass:android --key-pass pass:android --out "dist/$apk" dist/aligned.apk
-          "$tools/apksigner" verify --verbose "dist/$apk"
-          rm -f dist/aligned.apk
-          (cd dist && sha256sum "$apk" > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
         with:
-          name: StudyOnTV-TV-family-test
-          path: dist/
-      - name: Publish release for TV auto-update
-        if: github.ref == 'refs/heads/main'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::notice::Release $RELEASE_TAG exists. Increment versionCode and versionName before publishing another update."
-            exit 0
-          fi
-          gh release create "$RELEASE_TAG" "dist/$APK_FILENAME" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "StudyOnTV $RELEASE_TAG" --notes "Android TV 家庭版。覆盖安装要求新旧 APK 使用同一固定签名。"
+          api-level: 28
+          arch: x86_64
+          target: default
+          profile: Nexus 6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
+          script: gradle -p app/native :app:connectedTvDebugAndroidTest --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: StudyOnTV-Android-dispatch-test-reports
+          path: |
+            app/native/app/build/reports/androidTests/
+            app/native/app/build/outputs/androidTest-results/
+          retention-days: 7

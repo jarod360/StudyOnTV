@@ -14,6 +14,7 @@ open class MainActivity : Activity() {
     protected lateinit var web: WebView
     private var webReleased = false
     private var page = "quiz"
+    private val qaRoute: String get() = if (this is GateActivity) "gate-activity" else "main-activity"
     private val confirmPress = TvConfirmPress()
     private var upCount = 0
     private var lastUp = 0L
@@ -98,6 +99,7 @@ open class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        QaInputProbe.lifecycle(qaRoute, "onStop")
         super.onStop()
         if (DeviceBridge.isTv(this) && ::web.isInitialized && !webReleased) {
             (web.parent as? android.view.ViewGroup)?.removeView(web)
@@ -119,6 +121,7 @@ open class MainActivity : Activity() {
     }
 
     override fun onResume() {
+        QaInputProbe.lifecycle(qaRoute, "onResume")
         super.onResume()
         if (showParentModeIfActive()) return
         parentHandler.removeCallbacks(parentCheck)
@@ -129,6 +132,7 @@ open class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        QaInputProbe.confirm(qaRoute, event, window.decorView.hasWindowFocus())
         if ((page == "quiz" || page.startsWith("lock?")) &&
             ::web.isInitialized && !webReleased && gesture.handle(event)) {
             upCount = 0; downCount = 0
@@ -173,6 +177,7 @@ open class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        QaInputProbe.lifecycle(qaRoute, "focus", hasFocus)
         if (!hasFocus) gesture.reset()
         if (!hasFocus) confirmPress.reset()
     }
@@ -180,6 +185,7 @@ open class MainActivity : Activity() {
     override fun onPause() {
         gesture.reset()
         confirmPress.reset()
+        QaInputProbe.lifecycle(qaRoute, "onPause")
         parentHandler.removeCallbacks(parentCheck)
         super.onPause()
     }

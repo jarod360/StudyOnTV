@@ -27,6 +27,8 @@ class GateOverlay(
     private val confirmPress = TvConfirmPress()
     private var attached = false
     private var currentReason = ""
+    private val qaRoute: String get() = if (windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+        "overlay-accessibility" else "overlay-application"
     private var upCount = 0
     private var lastUp = 0L
     private var downCount = 0
@@ -45,6 +47,7 @@ class GateOverlay(
         val view = web ?: WebShell(context).create("about:blank").also { created ->
             created.addJavascriptInterface(Bridge(), "SOTVNative")
             created.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus ->
+                QaInputProbe.lifecycle(qaRoute, "focus", hasFocus)
                 if (!hasFocus) gesture.reset()
                 if (!hasFocus) confirmPress.reset()
             }
@@ -72,6 +75,7 @@ class GateOverlay(
             view.visibility = View.VISIBLE
             manager.addView(root, params)
             attached = true
+            QaInputProbe.lifecycle(qaRoute, "shown", view.hasWindowFocus())
             view.requestFocus()
             true
         } catch (e: Exception) {
@@ -84,6 +88,7 @@ class GateOverlay(
         gesture.reset()
         confirmPress.reset()
         val root = frame ?: return
+        QaInputProbe.lifecycle(qaRoute, "suspend", root.hasWindowFocus())
         if (attached) try { manager.removeViewImmediate(root) } catch (_: Exception) { }
         attached = false
     }
@@ -100,6 +105,7 @@ class GateOverlay(
 
     private fun dispatchGateKey(event: KeyEvent): Boolean {
         val created = web ?: return false
+        QaInputProbe.confirm(qaRoute, event, created.hasWindowFocus())
         val key = event.keyCode
         if (gesture.handle(event)) {
             upCount = 0; downCount = 0
@@ -128,6 +134,9 @@ class GateOverlay(
     }
 
     private inner class Bridge {
+        @JavascriptInterface fun qaConfirmEvent(kind: String, repeat: Boolean) {
+            QaInputProbe.dom(qaRoute + "-web", kind, repeat)
+        }
         @JavascriptInterface fun apiToken(): String = AdminAuth.deviceToken
         @JavascriptInterface fun deviceInfo(): String = org.json.JSONObject()
             .put("platform", if (DeviceBridge.isTv(context)) "android-tv" else "android").toString()

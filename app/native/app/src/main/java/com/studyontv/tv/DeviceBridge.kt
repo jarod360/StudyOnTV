@@ -16,6 +16,11 @@ open class DeviceBridge(protected val activity: Activity, private val connection
     }
 
     @JavascriptInterface
+    fun qaConfirmEvent(kind: String, repeat: Boolean) {
+        QaInputProbe.dom(if (activity is GateActivity) "gate-activity-web" else "activity-web", kind, repeat)
+    }
+
+    @JavascriptInterface
     fun apiToken(): String = AdminAuth.deviceToken
 
     @JavascriptInterface

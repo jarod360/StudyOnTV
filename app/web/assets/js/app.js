@@ -248,9 +248,12 @@
     if (!el) el = document.querySelector('.screen.active .focused');
     if (!el) return;
     if (el === $('updateGo') || el === $('updateClose')) { el.click(); return; }
-    if (el.hasAttribute('data-opt')) return choose(+el.getAttribute('data-opt'));
+    if (el.hasAttribute('data-opt')) {
+      nativeCall('qaConfirmEvent', ['selection', false]);
+      return choose(+el.getAttribute('data-opt'));
+    }
     var action = el.getAttribute('data-action');
-    if (action === 'submit') submit();
+    if (action === 'submit') { nativeCall('qaConfirmEvent', ['selection', false]); submit(); }
     if (action === 'review-continue' && !state.busy) {
       state.busy = true;
       request('/api/quiz/review', { reviewId: state.review.reviewId }, function (error, result) {
@@ -308,9 +311,14 @@
         }
       } else if (!event.repeat) downTaps = 0;
       if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') return;
+      if (event.keyCode === 13) nativeCall('qaConfirmEvent', ['down', !!event.repeat]);
       var dir = {37:'left',38:'up',39:'right',40:'down'}[event.keyCode];
       if (dir) move(dir); else if (event.keyCode === 13) activate(); else return;
       event.preventDefault();
+    });
+    document.addEventListener('keyup', function (event) {
+      if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') return;
+      if (event.keyCode === 13) nativeCall('qaConfirmEvent', ['up', !!event.repeat]);
     });
     $('updateGo').onclick = function () { var u = window.currentUpdate; if (u) nativeCall('installUpdate', [u.url, u.latest, u.notes || '']); };
     $('updateClose').onclick = function () {
