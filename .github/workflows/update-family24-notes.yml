@@ -1,0 +1,34 @@
+name: Update family24 release notes only
+on:
+  push:
+    branches: [ops/family24-release-notes]
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify exact published release and update three approved notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v0.3.0-family.24
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /tmp/family24-release.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('/tmp/family24-release.json'))
+          assert r['tag_name']=='v0.3.0-family.24'
+          assert r['target_commitish']=='d4c0c57cedea346c1a4f342751b848b6380ec4b7'
+          assert not r['draft'] and not r['prerelease']
+          a=[a for a in r['assets'] if a['name']=='StudyOnTV-TV-v0.3.0-family.24.apk']
+          assert len(a)==1
+          assert a[0]['digest']=='sha256:a8f334895555b74623dd814acb5d18e3cdf5e1ed2365c2172798491e6c4f7829'
+          PY
+          cat > /tmp/family24-notes.md <<'NOTES'
+          1. 修复免答题自然到期后，再次长按确认键无提示、被当作普通答题的问题。
+          2. 修复快捷验证设置子页按返回键直接退出的问题，现在返回上一层家长菜单。
+          3. 主菜单按钮改为“快捷验证 · 8小时”（未设置时为“设置快捷验证”），放到“免答题 4 小时”下方、“立即恢复管控”上方。
+          NOTES
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file /tmp/family24-notes.md
