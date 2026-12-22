@@ -48,7 +48,7 @@ class ParentModeBackInstrumentedTest {
         await(scenario) { hasText(it, "家长免答题") }
     }
     private fun openSettings(scenario: ActivityScenario<ParentModeActivity>) {
-        click(scenario, "设置隐藏按键")
+        click(scenario, "设置家长快捷验证")
         await(scenario) { hasText(it, "隐藏家长按键") }
     }
     private fun back() {

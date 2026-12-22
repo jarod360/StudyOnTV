@@ -131,7 +131,7 @@ class ParentModeActivity : Activity() {
                 finish()
             }
         }
-        action(if (ParentGesture.configured(this)) "隐藏按键 · 8小时（已开启）" else "设置隐藏按键 · 8小时") {
+        action(if (ParentGesture.configured(this)) "家长快捷验证 · 8小时（已开启）" else "设置家长快捷验证") {
             if (verified) showGestureSettings()
         }
         action("返回答题") {

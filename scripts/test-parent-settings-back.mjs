@@ -20,7 +20,9 @@ let expected=base(d+'ParentModeActivity.kt')
     }
 
     override fun onStop() {`);
-assert.equal(read(d+'ParentModeActivity.kt'),expected,'only transient navigation tracking and Back override may change');
+expected=expected.replace('action(if (ParentGesture.configured(this)) "隐藏按键 · 8小时（已开启）" else "设置隐藏按键 · 8小时")',
+ 'action(if (ParentGesture.configured(this)) "家长快捷验证 · 8小时（已开启）" else "设置家长快捷验证")');
+assert.equal(read(d+'ParentModeActivity.kt'),expected,'only Back navigation and the two approved outer-menu labels may change');
 for(const f of ['AdminAuth.kt','ParentGesture.kt','ParentGestureKeys.kt','ParentGestureState.java','ParentGestureThrottle.java','ParentMode.kt','GateService.kt','MainActivity.kt','GateOverlay.kt'])assert.equal(read(d+f),base(d+f),f+' must remain unchanged');
 assert.match(read(d+'ParentBackNavigation.kt'),/if \(!verified\) return null/);
 assert.doesNotMatch(read(d+'ParentBackNavigation.kt'),/SharedPreferences|LocalStore|Intent|Log\.|setPassword|verify\(|putString/);
