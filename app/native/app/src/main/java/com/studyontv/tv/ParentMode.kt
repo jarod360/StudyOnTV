@@ -14,8 +14,12 @@ object ParentMode {
     }
     /** Only after verification of the enrolled local gesture; not a LAN duration. */
     internal fun enableFromGesture(store: LocalStore) {
-        store.set(KEY, (System.currentTimeMillis() + 8 * 60 * 60 * 1000L).toString())
+        store.set(KEY, (System.currentTimeMillis() + verifiedGestureDurationMs()).toString())
     }
+    // QA shortens only the already-verified grant; verification and expiry checks are unchanged.
+    internal fun verifiedGestureDurationMs(): Long =
+        if (BuildConfig.QA_PARENT_MODE_TEST) 2 * 60 * 1000L else 8 * 60 * 60 * 1000L
+
     fun status(store: LocalStore): JSONObject {
         val expiry = until(store)
         return JSONObject().put("active", expiry > System.currentTimeMillis())

@@ -20,6 +20,9 @@ android {
         targetSdk = 34
         versionCode = 27
         versionName = "0.3.0-family.23"
+        // Off by default. Only the isolated, non-publishing QA workflow opts in.
+        buildConfigField("boolean", "QA_PARENT_MODE_TEST",
+            (providers.gradleProperty("qaParentModeTest").orNull == "true").toString())
     }
 
     flavorDimensions += "device"
