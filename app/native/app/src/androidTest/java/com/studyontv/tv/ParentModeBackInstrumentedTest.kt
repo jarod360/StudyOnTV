@@ -58,6 +58,14 @@ class ParentModeBackInstrumentedTest {
         }
         assertEquals(Lifecycle.State.DESTROYED, scenario.state)
     }
+    private fun exitPasswordPage(scenario: ActivityScenario<ParentModeActivity>) {
+        // Stock phone emulators may show the password IME after recreation.
+        // First Back may dismiss that IME; the next Back retains stock Activity exit.
+        back()
+        Thread.sleep(300)
+        if (scenario.state != Lifecycle.State.DESTROYED) back()
+        awaitExited(scenario)
+    }
     private fun back() {
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         instrumentation.waitForIdleSync()
@@ -94,11 +102,11 @@ class ParentModeBackInstrumentedTest {
             await(scenario) { hasText(it, "请输入管理密码") }
             login(scenario); openSettings(scenario); scenario.recreate()
             await(scenario) { hasText(it, "请输入管理密码") }
-            back(); awaitExited(scenario)
+            exitPasswordPage(scenario)
         }
         ActivityScenario.launch(ParentModeActivity::class.java).use { scenario ->
             await(scenario) { hasText(it, "请输入管理密码") }
-            back(); awaitExited(scenario)
+            exitPasswordPage(scenario)
         }
     }
 }
