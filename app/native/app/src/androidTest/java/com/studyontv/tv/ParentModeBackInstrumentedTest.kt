@@ -48,7 +48,7 @@ class ParentModeBackInstrumentedTest {
         await(scenario) { hasText(it, "家长免答题") }
     }
     private fun openSettings(scenario: ActivityScenario<ParentModeActivity>) {
-        click(scenario, "设置家长快捷验证")
+        click(scenario, "设置快捷验证")
         await(scenario) { hasText(it, "隐藏家长按键") }
     }
     private fun back() {
@@ -57,7 +57,16 @@ class ParentModeBackInstrumentedTest {
     }
     @Test fun verifiedSettingsBackReturnsMenuThenMenuBackExits() {
         ActivityScenario.launch(ParentModeActivity::class.java).use { scenario ->
-            login(scenario); openSettings(scenario); back()
+            login(scenario)
+            scenario.onActivity { activity ->
+                val buttons = views(activity).filterIsInstance<Button>()
+                assertEquals(listOf("免答题 1 小时", "免答题 2 小时", "免答题 4 小时", "设置快捷验证", "立即恢复管控", "返回答题"), buttons.map { it.text.toString() })
+                buttons.forEachIndexed { index, button ->
+                    assertEquals(buttons[(index - 1).coerceAtLeast(0)].id, button.nextFocusUpId)
+                    assertEquals(buttons[(index + 1).coerceAtMost(buttons.lastIndex)].id, button.nextFocusDownId)
+                }
+            }
+            openSettings(scenario); back()
             await(scenario) { hasText(it, "家长免答题") }
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
             back(); assertEquals(Lifecycle.State.DESTROYED, scenario.state)

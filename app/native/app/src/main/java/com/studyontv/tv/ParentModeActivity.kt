@@ -122,6 +122,11 @@ class ParentModeActivity : Activity() {
         }
         listOf(60 to "免答题 1 小时", 120 to "免答题 2 小时", 240 to "免答题 4 小时",
             0 to "立即恢复管控").forEach { (minutes, title) ->
+            if (minutes == 0) {
+                action(if (ParentGesture.configured(this)) "快捷验证 · 8小时" else "设置快捷验证") {
+                    if (verified) showGestureSettings()
+                }
+            }
             action(title) {
                 ParentMode.set(DeviceRuntime.store, minutes)
                 GateService.hideGates()
@@ -130,9 +135,6 @@ class ParentModeActivity : Activity() {
                 // previous player/task without relaunching it or forcing playback.
                 finish()
             }
-        }
-        action(if (ParentGesture.configured(this)) "家长快捷验证 · 8小时（已开启）" else "设置家长快捷验证") {
-            if (verified) showGestureSettings()
         }
         action("返回答题") {
             startActivity(Intent(this, MainActivity::class.java))
